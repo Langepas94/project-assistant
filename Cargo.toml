@@ -1,0 +1,18 @@
+[package]
+name = "project-assistant"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1.0"
+rmcp = { version = "1.8", features = [
+    "client",
+    "server",
+    "transport-child-process",
+    "transport-io",
+    "which-command",
+] }
+reqwest = { version = "0.12", features = ["json"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["full"] }
