@@ -10,10 +10,17 @@ can run. Model confidence never replaces authorization.
 | Level | Examples | Default behavior |
 |---|---|---|
 | Read-only | README retrieval, git branch, file listing, diff | Run within project scope |
+| Read-only support | One configured user or ticket lookup | Run within configured data scope |
 | Local reversible | Formatting, generating an unstaged file | Explain and allow only within requested scope |
 | Mutating | Editing source, changing configuration | Require explicit task authorization |
 | External | Commit, push, PR comment, message, deployment | Require explicit confirmation immediately before execution |
 | Destructive | File deletion, history rewrite, production data change | Deny by default; require specific confirmation and safeguards |
+
+The `/work` command is explicit task authorization for the supported local
+write workflow. The orchestrator passes that authorization only after routing
+the goal to change-report generation. Direct MCP writes without the
+`authorized` flag fail closed. Reads and writes reject paths outside the project
+root, symbolic-link traversal and files larger than the configured bound.
 
 ## Approval Request
 
@@ -26,6 +33,10 @@ operation and expires after use.
 API keys come from environment variables. Tool arguments, logs, metrics,
 fixtures and LLM prompts must not contain secrets unless the external service
 strictly requires them and the user has authorized that integration.
+
+Support prompts receive only the requested ticket and its linked user. Example
+data uses masked identifiers and must never contain authentication passwords,
+tokens or raw credentials. Responses must not disclose unrelated profile data.
 
 ## Failure Rules
 

@@ -3,7 +3,7 @@
 ## Current MVP
 
 ```text
-CLI /help
+CLI /help, /support or /work
    |
    v
 Orchestrator
@@ -14,6 +14,8 @@ RAG Retriever      Project MCP client
 README + docs       stdio MCP server
                        |
                     git branch/files/diff
+                    read/search/write files
+                    JSON users/tickets
    |-------------------|
              v
         Evidence prompt
@@ -29,7 +31,20 @@ of the stdio MCP connection. `src/llm.rs` performs an OpenAI-compatible request
 and constrains the answer to supplied evidence.
 
 The MCP process is a child instance of the same binary started with
-`--mcp-server <project>`. It exposes only read-only git operations.
+`--mcp-server <project>`. It exposes read-only git operations and, when
+`--support-data` is configured, read-only user, ticket and joined context tools.
+The JSON store validates identifiers and relationships at startup. `/support`
+requests one joined context, enriches the retrieval query with its diagnostic
+fields, and sends the selected product documentation and scoped context to the
+support prompt. A CRM can replace the JSON store behind the same MCP contracts.
+
+`/work` uses a deterministic intent router for supported file goals. Usage
+search invokes the MCP `search_files` tool across bounded UTF-8 files. Change
+report generation calls `git_branch`, `list_files`, `git_status`, `read_file`
+and `git_diff`, renders a stable Markdown artifact, and invokes `write_file`
+with explicit task authorization. `src/file_ops.rs` rejects absolute paths,
+parent traversal, symbolic-link traversal, oversized files and unauthorized
+writes.
 
 ## Target Architecture
 
@@ -69,6 +84,8 @@ Documentation evidence and live project evidence remain distinct:
 
 - RAG explains intended structure, conventions and contracts.
 - MCP reports current branch, tracked files and diff.
+- File MCP tools return current file content, cross-file matches and write diffs.
+- Support MCP reports the selected ticket and linked user.
 - Future AST tools report symbols and references.
 
 Answers name sources and distinguish documented facts from current-state facts.

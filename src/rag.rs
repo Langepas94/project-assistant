@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -8,7 +9,7 @@ use std::{
 const CHUNK_SIZE: usize = 1_800;
 const CHUNK_OVERLAP: usize = 240;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Chunk {
     pub source: String,
     pub text: String,
@@ -40,6 +41,7 @@ pub fn retrieve(root: &Path, query: &str, limit: usize) -> Result<Vec<Chunk>> {
     });
     Ok(ranked
         .into_iter()
+        .filter(|(score, _, _)| *score > 0.0)
         .take(limit)
         .map(|(_, _, chunk)| chunk)
         .collect())
@@ -172,6 +174,14 @@ fn expanded_query_terms(text: &str) -> Vec<String> {
         ("документ", &["documentation", "docs", "readme"]),
         ("реализ", &["implementation", "implemented"]),
         ("команд", &["command", "commands"]),
+        (
+            "авториза",
+            &["auth", "authentication", "password", "/start"],
+        ),
+        ("парол", &["password", "bot_password", "/start"]),
+        ("маршрут", &["route", "trip", "planning"]),
+        ("поезд", &["travel", "trip"]),
+        ("погод", &["weather"]),
     ] {
         if lower.contains(needle) {
             result.extend(additions.iter().map(|value| value.to_string()));
@@ -208,5 +218,21 @@ mod tests {
             text: "Overview".to_string(),
         }]);
         assert!(output.contains("SOURCE: README.md"));
+    }
+
+    #[test]
+    fn omits_documents_without_matching_terms() {
+        let root = std::env::temp_dir().join(format!(
+            "project-assistant-empty-rag-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("README.md"), "Weather and outdoor routes").unwrap();
+
+        let result = retrieve(&root, "database migrations", 5).unwrap();
+
+        assert!(result.is_empty());
+        let _ = fs::remove_dir_all(root);
     }
 }

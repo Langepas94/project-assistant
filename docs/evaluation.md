@@ -8,7 +8,11 @@
 - Retrieval relevance for representative questions.
 - MCP handshake and tool inventory.
 - Git branch, file list and diff outputs.
-- Safety policy denial and approval paths when mutating tools are introduced.
+- JSON user/ticket validation and joined context lookup.
+- `/support` parsing, ticket scoping and source attribution.
+- Cross-file search ordering, paths, line numbers and result bounds.
+- Idempotent report writes and returned diffs.
+- Rejection of unauthorized writes and paths outside the project root.
 
 ## Golden Scenarios
 
@@ -21,6 +25,10 @@ Initial scenarios:
 2. «Где реализован MCP-клиент?» retrieves the file map containing that module.
 3. «Какая текущая ветка?» uses MCP branch context.
 4. A question absent from documentation produces an explicit insufficiency.
+5. «Почему не работает авторизация?» combines the authorization documentation
+   with `TICKET-1001` diagnostics and does not include another user.
+6. «Найди все места, где используется ProjectClient» returns cross-file MCP matches.
+7. «Подготовь отчет об изменениях» writes a deterministic report and is idempotent.
 
 ## Metrics
 

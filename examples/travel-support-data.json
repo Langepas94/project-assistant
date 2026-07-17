@@ -1,0 +1,35 @@
+{
+  "users": [
+    {
+      "id": "USER-42",
+      "name": "Анна",
+      "locale": "ru-RU",
+      "segment": "beta",
+      "travel_preferences": [
+        "пешие маршруты",
+        "поездки на выходные",
+        "без сложных подъёмов"
+      ],
+      "metadata": {
+        "telegram_chat_id": "masked",
+        "timezone": "Europe/Moscow"
+      }
+    }
+  ],
+  "tickets": [
+    {
+      "id": "TICKET-1001",
+      "user_id": "USER-42",
+      "status": "open",
+      "subject": "Не проходит авторизация через /start",
+      "description": "После ввода пароля бот отвечает, что пароль неверный.",
+      "channel": "telegram",
+      "metadata": {
+        "error_code": "AUTH_PASSWORD_REJECTED",
+        "failed_attempts": 3,
+        "last_successful_login": "2026-07-12T09:15:00+03:00",
+        "first_failed_login": "2026-07-15T10:02:00+03:00"
+      }
+    }
+  ]
+}

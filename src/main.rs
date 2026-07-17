@@ -1,9 +1,20 @@
+mod file_ops;
 mod llm;
 mod project_mcp;
 mod rag;
+mod support;
+mod web_support;
 
 use anyhow::{Context, Result};
+use serde_json::{Map, Value};
 use std::{io::Write, path::PathBuf};
+
+struct CliOptions {
+    root: PathBuf,
+    support_data: Option<PathBuf>,
+    web_bind: Option<String>,
+    command: Option<String>,
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -13,17 +24,26 @@ async fn main() -> Result<()> {
             .get(1)
             .map(PathBuf::from)
             .context("--mcp-server requires a project path")?;
-        return project_mcp::serve(root).await;
+        let support_data = parse_mcp_support_data(&arguments[2..])?;
+        return project_mcp::serve(root, support_data).await;
     }
 
-    let (root, command) = parse_arguments(&arguments)?;
-    let mcp = project_mcp::ProjectClient::connect(root.clone()).await?;
-    if let Some(command) = command {
-        return handle(&root, &mcp, &command).await;
+    let options = parse_arguments(&arguments)?;
+    if let Some(bind) = options.web_bind {
+        let support_data = options
+            .support_data
+            .context("--web requires --support-data <json>")?;
+        return web_support::serve(options.root, support_data, &bind).await;
+    }
+    let mcp =
+        project_mcp::ProjectClient::connect(options.root.clone(), options.support_data.clone())
+            .await?;
+    if let Some(command) = options.command {
+        return handle(&options.root, &mcp, &command).await;
     }
 
-    println!("Project assistant: {}", root.display());
-    println!("Use /help <question> or /exit");
+    println!("Project assistant: {}", options.root.display());
+    println!("Use /help <question>, /support <ticket-id> <question>, /work <goal>, or /exit");
     loop {
         print!("> ");
         std::io::stdout().flush()?;
@@ -35,15 +55,17 @@ async fn main() -> Result<()> {
         if input == "/exit" {
             break;
         }
-        if let Err(error) = handle(&root, &mcp, input).await {
+        if let Err(error) = handle(&options.root, &mcp, input).await {
             eprintln!("Error: {error:#}");
         }
     }
     Ok(())
 }
 
-fn parse_arguments(arguments: &[String]) -> Result<(PathBuf, Option<String>)> {
+fn parse_arguments(arguments: &[String]) -> Result<CliOptions> {
     let mut root = std::env::current_dir()?;
+    let mut support_data = None;
+    let mut web_bind = None;
     let mut command = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
@@ -53,6 +75,22 @@ fn parse_arguments(arguments: &[String]) -> Result<(PathBuf, Option<String>)> {
                 .map(PathBuf::from)
                 .context("--project requires a path")?;
             index += 2;
+        } else if arguments[index] == "--support-data" {
+            support_data = Some(
+                arguments
+                    .get(index + 1)
+                    .map(PathBuf::from)
+                    .context("--support-data requires a JSON path")?,
+            );
+            index += 2;
+        } else if arguments[index] == "--web" {
+            web_bind = Some(
+                arguments
+                    .get(index + 1)
+                    .cloned()
+                    .context("--web requires a bind address")?,
+            );
+            index += 2;
         } else {
             command.push(arguments[index].clone());
             index += 1;
@@ -61,7 +99,26 @@ fn parse_arguments(arguments: &[String]) -> Result<(PathBuf, Option<String>)> {
     let root = root
         .canonicalize()
         .with_context(|| format!("project does not exist: {}", root.display()))?;
-    Ok((root, (!command.is_empty()).then(|| command.join(" "))))
+    let support_data = support_data
+        .map(|path| {
+            path.canonicalize()
+                .with_context(|| format!("support data does not exist: {}", path.display()))
+        })
+        .transpose()?;
+    Ok(CliOptions {
+        root,
+        support_data,
+        web_bind,
+        command: (!command.is_empty()).then(|| command.join(" ")),
+    })
+}
+
+fn parse_mcp_support_data(arguments: &[String]) -> Result<Option<PathBuf>> {
+    match arguments {
+        [] => Ok(None),
+        [flag, path] if flag == "--support-data" => Ok(Some(PathBuf::from(path))),
+        _ => anyhow::bail!("invalid MCP server arguments"),
+    }
 }
 
 async fn handle(
@@ -69,10 +126,158 @@ async fn handle(
     mcp: &project_mcp::ProjectClient,
     input: &str,
 ) -> Result<()> {
-    let Some(question) = input.strip_prefix("/help") else {
-        anyhow::bail!("unknown command; use /help <question>");
+    if input == "/help" || input.starts_with("/help ") {
+        return handle_help(root, mcp, input.trim_start_matches("/help").trim()).await;
+    }
+    if input == "/support" || input.starts_with("/support ") {
+        return handle_support(root, mcp, input.trim_start_matches("/support").trim()).await;
+    }
+    if input == "/work" || input.starts_with("/work ") {
+        return handle_work(mcp, input.trim_start_matches("/work").trim()).await;
+    }
+    anyhow::bail!(
+        "unknown command; use /help <question>, /support <ticket-id> <question>, or /work <goal>"
+    )
+}
+
+enum WorkGoal {
+    FindUsages(String),
+    ChangeReport,
+}
+
+fn parse_work_goal(goal: &str) -> Result<WorkGoal> {
+    let lower = goal.to_lowercase();
+    if lower.contains("changelog")
+        || lower.contains("change report")
+        || lower.contains("отчет об изменен")
+        || lower.contains("отчёт об изменен")
+        || lower.contains("список изменен")
+        || lower.contains("подготовь diff")
+    {
+        return Ok(WorkGoal::ChangeReport);
+    }
+    if lower.contains("использ") || lower.contains("usage") || lower.contains("uses") {
+        let query = extract_search_query(goal)
+            .context("name the component or API whose usages should be found")?;
+        return Ok(WorkGoal::FindUsages(query));
+    }
+    anyhow::bail!(
+        "unsupported goal; try `/work Найди все использования ProjectClient` or `/work Подготовь отчет об изменениях`"
+    )
+}
+
+fn extract_search_query(goal: &str) -> Option<String> {
+    for delimiter in ['`', '"', '\''] {
+        let mut parts = goal.split(delimiter);
+        let _ = parts.next();
+        if let Some(value) = parts
+            .next()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return Some(value.to_string());
+        }
+    }
+    goal.split_whitespace()
+        .next_back()
+        .map(|value| {
+            value.trim_matches(|character: char| !character.is_alphanumeric() && character != '_')
+        })
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+async fn handle_work(mcp: &project_mcp::ProjectClient, goal: &str) -> Result<()> {
+    if goal.is_empty() {
+        println!("Usage: /work <file-oriented goal>");
+        return Ok(());
+    }
+    match parse_work_goal(goal)? {
+        WorkGoal::FindUsages(query) => {
+            let mut arguments = Map::new();
+            arguments.insert("query".to_string(), Value::String(query.clone()));
+            let result = mcp.call_with_arguments("search_files", arguments).await?;
+            println!("Usages of {query}:\n{result}");
+        }
+        WorkGoal::ChangeReport => {
+            let branch = mcp.call("git_branch").await?;
+            let files = mcp.call("list_files").await?;
+            let status = mcp.call("git_status").await?;
+            let diff = mcp.call("git_diff").await?;
+            let readme = read_optional_file(mcp, "README.md").await;
+            let report = render_change_report(&branch, &files, &readme, &status, &diff);
+            let mut arguments = Map::new();
+            arguments.insert(
+                "path".to_string(),
+                Value::String(".assistant/change-report.md".to_string()),
+            );
+            arguments.insert("content".to_string(), Value::String(report));
+            arguments.insert("authorized".to_string(), Value::Bool(true));
+            let result = mcp.call_with_arguments("write_file", arguments).await?;
+            println!("Change report result:\n{result}");
+        }
+    }
+    Ok(())
+}
+
+async fn read_optional_file(mcp: &project_mcp::ProjectClient, path: &str) -> String {
+    let mut arguments = Map::new();
+    arguments.insert("path".to_string(), Value::String(path.to_string()));
+    mcp.call_with_arguments("read_file", arguments)
+        .await
+        .unwrap_or_default()
+}
+
+fn render_change_report(
+    branch: &str,
+    files: &str,
+    readme: &str,
+    status: &str,
+    diff: &str,
+) -> String {
+    let tracked_files = files.lines().filter(|line| !line.trim().is_empty()).count();
+    let title = readme
+        .lines()
+        .find_map(|line| line.strip_prefix("# "))
+        .unwrap_or("Unknown project");
+    let mut changed_files = diff
+        .lines()
+        .filter_map(|line| line.strip_prefix("diff --git a/"))
+        .filter_map(|line| line.split_once(" b/").map(|(path, _)| path))
+        .collect::<Vec<_>>();
+    changed_files.extend(status.lines().filter_map(status_path));
+    changed_files.sort_unstable();
+    changed_files.dedup();
+    let changed = if changed_files.is_empty() {
+        "- No tracked changes".to_string()
+    } else {
+        changed_files
+            .iter()
+            .map(|path| format!("- `{path}`"))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
-    let question = question.trim();
+    format!(
+        "# Project change report\n\nGenerated deterministically from project files and MCP git context.\n\n- Project: {title}\n- Branch: `{branch}`\n- Tracked files inspected: {tracked_files}\n\n## Changed files\n\n{changed}\n\n## Git status\n\n```text\n{status}\n```\n\n## Diff\n\n```diff\n{diff}\n```\n"
+    )
+}
+
+fn status_path(line: &str) -> Option<&str> {
+    let offset = match line.as_bytes() {
+        [first, b' ', ..] if *first != b' ' => 2,
+        [_, _, b' ', ..] => 3,
+        _ => return None,
+    };
+    line.get(offset..)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+}
+
+async fn handle_help(
+    root: &std::path::Path,
+    mcp: &project_mcp::ProjectClient,
+    question: &str,
+) -> Result<()> {
     if question.is_empty() {
         println!("Usage: /help <question about the project>");
         return Ok(());
@@ -84,6 +289,50 @@ async fn handle(
         Some(llm) => llm.answer(question, &branch, &context).await?,
         None => format!(
             "Current branch: {branch}\n\nRelevant documentation:\n{context}\n\nSet LLM_API_KEY or OPENAI_API_KEY for a synthesized answer."
+        ),
+    };
+    println!("{answer}");
+    Ok(())
+}
+
+async fn handle_support(
+    root: &std::path::Path,
+    mcp: &project_mcp::ProjectClient,
+    arguments: &str,
+) -> Result<()> {
+    let mut parts = arguments.splitn(2, char::is_whitespace);
+    let ticket_id = parts.next().unwrap_or_default().trim();
+    let question = parts.next().unwrap_or_default().trim();
+    if ticket_id.is_empty() || question.is_empty() {
+        println!("Usage: /support <ticket-id> <user question>");
+        return Ok(());
+    }
+    let mut tool_arguments = Map::new();
+    tool_arguments.insert(
+        "ticket_id".to_string(),
+        Value::String(ticket_id.to_string()),
+    );
+    let ticket_context = mcp
+        .call_with_arguments("get_ticket_context", tool_arguments)
+        .await?;
+    let support_context: support::SupportContext =
+        serde_json::from_str(&ticket_context).context("MCP returned invalid support context")?;
+    let retrieval_query = format!(
+        "{question}\n{}\n{}\n{}\n{}",
+        support_context.ticket.subject,
+        support_context.ticket.description,
+        support_context.ticket.metadata,
+        support_context.user.travel_preferences.join(" ")
+    );
+    let chunks = rag::retrieve(root, &retrieval_query, 5)?;
+    let knowledge_context = rag::render(&chunks);
+    let answer = match llm::Llm::from_env() {
+        Some(llm) => {
+            llm.support_answer(question, &ticket_context, &knowledge_context)
+                .await?
+        }
+        None => format!(
+            "Ticket context from MCP:\n{ticket_context}\n\nRelevant product documentation:\n{knowledge_context}\n\nSet LLM_API_KEY or OPENAI_API_KEY for a synthesized support answer."
         ),
     };
     println!("{answer}");
@@ -103,8 +352,65 @@ mod tests {
             "/help".to_string(),
             "structure".to_string(),
         ];
-        let (parsed_root, command) = parse_arguments(&arguments).unwrap();
-        assert_eq!(parsed_root, root.canonicalize().unwrap());
-        assert_eq!(command.as_deref(), Some("/help structure"));
+        let parsed = parse_arguments(&arguments).unwrap();
+        assert_eq!(parsed.root, root.canonicalize().unwrap());
+        assert_eq!(parsed.command.as_deref(), Some("/help structure"));
+        assert!(parsed.support_data.is_none());
+        assert!(parsed.web_bind.is_none());
+    }
+
+    #[test]
+    fn parses_support_data_and_command() {
+        let root = std::env::current_dir().unwrap();
+        let data = root.join("examples/travel-support-data.json");
+        let arguments = vec![
+            "--project".to_string(),
+            root.to_string_lossy().to_string(),
+            "--support-data".to_string(),
+            data.to_string_lossy().to_string(),
+            "/support".to_string(),
+            "TICKET-1001".to_string(),
+            "Почему не работает авторизация?".to_string(),
+        ];
+
+        let parsed = parse_arguments(&arguments).unwrap();
+
+        assert_eq!(parsed.support_data, Some(data.canonicalize().unwrap()));
+        assert_eq!(
+            parsed.command.as_deref(),
+            Some("/support TICKET-1001 Почему не работает авторизация?")
+        );
+    }
+
+    #[test]
+    fn parses_usage_and_report_goals() {
+        let WorkGoal::FindUsages(query) =
+            parse_work_goal("Найди все места, где используется `ProjectClient`").unwrap()
+        else {
+            panic!("expected usage goal");
+        };
+        assert_eq!(query, "ProjectClient");
+        assert!(matches!(
+            parse_work_goal("Подготовь отчет об изменениях").unwrap(),
+            WorkGoal::ChangeReport
+        ));
+    }
+
+    #[test]
+    fn renders_deterministic_change_report() {
+        let report = render_change_report(
+            "feature/files",
+            "README.md\nsrc/main.rs\nsrc/project_mcp.rs\n",
+            "# Assistant\n",
+            " M src/main.rs\n?? src/file_ops.rs",
+            "diff --git a/src/main.rs b/src/main.rs\n+line",
+        );
+
+        assert!(report.contains("Project: Assistant"));
+        assert!(report.contains("Tracked files inspected: 3"));
+        assert!(report.contains("`src/main.rs`"));
+        assert!(report.contains("`src/file_ops.rs`"));
+        assert_eq!(status_path("M Cargo.lock"), Some("Cargo.lock"));
+        assert_eq!(status_path(" M Cargo.toml"), Some("Cargo.toml"));
     }
 }
