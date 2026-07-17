@@ -29,6 +29,34 @@ One-shot mode:
 cargo run --release -- --project /path/to/repository "/help Где находится API?"
 ```
 
+Support mode with a JSON CRM substitute:
+
+```bash
+cargo run --release -- --project ../tg-agent \
+  --support-data examples/travel-support-data.json \
+  "/support TICKET-1001 Почему не работает авторизация?"
+```
+
+File workflows:
+
+```bash
+cargo run --release -- --project . \
+  '/work Найди все места, где используется `ProjectClient`'
+cargo run --release -- --project . \
+  "/work Подготовь отчет об изменениях"
+```
+
+The generated report is stored at `.assistant/change-report.md`. Re-running the
+same goal against unchanged tracked state is idempotent.
+
+The operator web console lives in `web/` and is validated independently:
+
+```bash
+cd web
+npm ci
+npm test
+```
+
 ## Validation
 
 ```bash
@@ -38,7 +66,8 @@ cargo build --release
 ```
 
 When MCP or retrieval changes, run a one-shot command and verify the reported
-branch and selected source paths.
+branch and selected source paths. When file tools change, run both `/work`
+scenarios and verify the saved report plus the second-run `No changes` result.
 
 ## Adding Documentation
 

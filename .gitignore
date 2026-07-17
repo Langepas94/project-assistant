@@ -1,3 +1,6 @@
 /target
 .env
 *.log
+.DS_Store
+.assistant/
+__pycache__/

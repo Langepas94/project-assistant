@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TripCare Support</title>
+  <link rel="stylesheet" href="/support/styles.css">
+</head>
+<body>
+  <header><strong>TripCare</strong><span>Support cockpit</span><i>RAG + MCP</i></header>
+  <main>
+    <aside id="ticket"><p class="kicker">Тикет</p><h1>Вход в консоль</h1><p>Введите пароль оператора, чтобы загрузить контекст.</p></aside>
+    <section>
+      <p class="kicker">AI-ассистент поддержки</p>
+      <h2>Разберите обращение</h2>
+      <form id="login"><input id="password" type="password" autocomplete="current-password" placeholder="Пароль оператора" required><button>Войти</button></form>
+      <form id="question" hidden><label for="questionText">Вопрос пользователя</label><textarea id="questionText" rows="4">Почему не работает авторизация?</textarea><button>Получить ответ →</button></form>
+      <article id="answer"><p>Ответ появится после анализа документации и тикета.</p></article>
+    </section>
+    <aside id="sources"><p class="kicker">Основание ответа</p><h3>RAG evidence</h3><p>Источники появятся после анализа.</p></aside>
+  </main>
+  <script src="/support/app.js"></script>
+</body>
+</html>

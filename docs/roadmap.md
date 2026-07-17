@@ -9,6 +9,10 @@ Status: implemented MVP.
 - stdio MCP connection.
 - Git branch, tracked files and diff tools.
 - Evidence-bound LLM answer and raw fallback.
+- JSON user/ticket context through read-only MCP tools.
+- Evidence-bound `/support` flow for the travel Telegram agent.
+- MCP file reading, cross-file literal search and bounded authorized writes.
+- Goal-oriented usage search and deterministic change-report workflows.
 
 ## Phase 2: Production Tool Runtime
 
@@ -17,6 +21,7 @@ Status: implemented MVP.
 - Deterministic Policy Gate and approval tokens.
 - Retry and fallback policies for transient failures.
 - Structured tracing without source or secret leakage.
+- Production CRM adapter implementing the support MCP contracts.
 
 ## Phase 3: Specialized Sub-Agents
 

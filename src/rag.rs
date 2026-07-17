@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -8,14 +9,29 @@ use std::{
 const CHUNK_SIZE: usize = 1_800;
 const CHUNK_OVERLAP: usize = 240;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Chunk {
     pub source: String,
     pub text: String,
 }
 
 pub fn retrieve(root: &Path, query: &str, limit: usize) -> Result<Vec<Chunk>> {
+    Ok(rank(load(root)?, query, limit))
+}
+
+pub fn retrieve_support(root: &Path, query: &str, limit: usize) -> Result<Vec<Chunk>> {
     let chunks = load(root)?;
+    let (user_docs, secondary_docs): (Vec<_>, Vec<_>) = chunks
+        .into_iter()
+        .partition(|chunk| chunk.source.starts_with("docs/user/"));
+    let mut result = rank(user_docs, query, limit);
+    if result.len() < limit {
+        result.extend(rank(secondary_docs, query, limit - result.len()));
+    }
+    Ok(result)
+}
+
+fn rank(chunks: Vec<Chunk>, query: &str, limit: usize) -> Vec<Chunk> {
     let query_terms = expanded_query_terms(query);
     let document_frequency = document_frequency(&chunks);
     let count = chunks.len().max(1) as f64;
@@ -38,11 +54,12 @@ pub fn retrieve(root: &Path, query: &str, limit: usize) -> Result<Vec<Chunk>> {
             .total_cmp(&left.0)
             .then_with(|| left.1.cmp(&right.1))
     });
-    Ok(ranked
+    ranked
         .into_iter()
+        .filter(|(score, _, _)| *score > 0.0)
         .take(limit)
         .map(|(_, _, chunk)| chunk)
-        .collect())
+        .collect()
 }
 
 pub fn render(chunks: &[Chunk]) -> String {
@@ -75,7 +92,7 @@ fn load(root: &Path) -> Result<Vec<Chunk>> {
             .strip_prefix(root)
             .unwrap_or(&file)
             .to_string_lossy()
-            .to_string();
+            .replace('\\', "/");
         chunks.extend(split(&source, &text));
     }
     Ok(chunks)
@@ -172,6 +189,14 @@ fn expanded_query_terms(text: &str) -> Vec<String> {
         ("документ", &["documentation", "docs", "readme"]),
         ("реализ", &["implementation", "implemented"]),
         ("команд", &["command", "commands"]),
+        (
+            "авториза",
+            &["auth", "authentication", "password", "/start"],
+        ),
+        ("парол", &["password", "bot_password", "/start"]),
+        ("маршрут", &["route", "trip", "planning"]),
+        ("поезд", &["travel", "trip"]),
+        ("погод", &["weather"]),
     ] {
         if lower.contains(needle) {
             result.extend(additions.iter().map(|value| value.to_string()));
@@ -208,5 +233,49 @@ mod tests {
             text: "Overview".to_string(),
         }]);
         assert!(output.contains("SOURCE: README.md"));
+    }
+
+    #[test]
+    fn omits_documents_without_matching_terms() {
+        let root = std::env::temp_dir().join(format!(
+            "project-assistant-empty-rag-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("README.md"), "Weather and outdoor routes").unwrap();
+
+        let result = retrieve(&root, "database migrations", 5).unwrap();
+
+        assert!(result.is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn support_prioritizes_user_documentation() {
+        let root = std::env::temp_dir().join(format!(
+            "project-assistant-support-rag-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("docs/user")).unwrap();
+        fs::write(
+            root.join("docs/user/access.md"),
+            "Авторизация пользователя: отправьте /start с паролем владельца.",
+        )
+        .unwrap();
+        fs::write(
+            root.join("docs/troubleshooting.md"),
+            "Авторизация: техническая диагностика BOT_PASSWORD.",
+        )
+        .unwrap();
+
+        let result = retrieve_support(&root, "Почему не работает авторизация?", 5).unwrap();
+
+        assert_eq!(result[0].source, "docs/user/access.md");
+        assert!(result
+            .iter()
+            .any(|chunk| chunk.source == "docs/troubleshooting.md"));
+        let _ = fs::remove_dir_all(root);
     }
 }

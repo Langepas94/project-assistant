@@ -3,17 +3,18 @@
 ## Product
 
 Developer Assistant is a standalone AI tool that connects to a local software
-repository, understands its documentation and live git context, and answers
-engineering questions through a `/help` command.
+repository, understands its documentation and live context, answers engineering
+questions through `/help`, answers product support questions through `/support`,
+and completes bounded file goals through `/work`.
 
 The target repository is data. The assistant is a separate product and must not
 be embedded into the application it analyzes.
 
 ## User
 
-The primary user is a software engineer working in Kotlin, Java, Rust or another
-repository language. The user expects project-specific answers without manually
-copying README files, architecture notes or git state into every prompt.
+The users are software engineers and support specialists. A support specialist
+expects a product-specific answer that accounts for the current user and ticket
+without copying FAQ, diagnostics and CRM fields into every prompt.
 
 ## Core Job
 
@@ -32,6 +33,15 @@ return a concrete answer with sources, and avoid unsupported claims.
 8. Answer in the user's language and cite source file names.
 9. Refuse to invent details when retrieved evidence is insufficient.
 10. Work without an LLM key as an inspectable retrieval and MCP fallback.
+11. Accept a JSON user and ticket source through `--support-data <path>`.
+12. Expose read-only ticket, user and joined ticket-context tools through MCP.
+13. Implement `/support <ticket-id> <question>` in interactive and one-shot modes.
+14. Combine RAG evidence with only the selected ticket and linked user context.
+15. Reject duplicate identifiers and tickets that reference missing users.
+16. Search for a component or API across multiple project files from a goal.
+17. Generate a reproducible change report from README, tracked files and diff.
+18. Save generated output inside the project and return a diff of the write.
+19. Reject file traversal, symbolic-link traversal and unauthorized writes.
 
 ## Production Direction
 
@@ -46,7 +56,7 @@ and a human escalation path.
 
 ## Non-Goals for the MVP
 
-- Modifying the target repository.
+- Arbitrary source-code edits selected by model output.
 - Running arbitrary shell commands requested by the model.
 - Committing, pushing, merging or deploying.
 - Automatically posting review comments.
@@ -61,3 +71,24 @@ cargo run --release -- --project ../tg-agent "/help Как устроен про
 The run must connect to the project MCP, return the current branch, retrieve
 both README and `docs/` evidence, and either synthesize a sourced answer with an
 LLM or print the selected evidence when no key is configured.
+
+```bash
+cargo run --release -- --project ../tg-agent \
+  --support-data examples/travel-support-data.json \
+  "/support TICKET-1001 Почему не работает авторизация?"
+```
+
+The run must retrieve the Telegram agent documentation, load the matching
+ticket and linked user through MCP, and either synthesize a sourced support
+answer or print both evidence types when no key is configured.
+
+```bash
+cargo run --release -- --project . \
+  '/work Найди все места, где используется `ProjectClient`'
+cargo run --release -- --project . \
+  "/work Подготовь отчет об изменениях"
+```
+
+The first run must return matches from multiple files when they exist. The
+second must write `.assistant/change-report.md`, return a diff, and report no
+changes when repeated without another tracked repository change.

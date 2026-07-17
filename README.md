@@ -1,17 +1,19 @@
-# Developer Assistant
+# Developer and Support Assistant
 
-Standalone AI assistant that understands an existing repository. It does not
-run inside the target application and does not change its runtime behavior.
+Standalone AI assistant that understands an existing product repository and
+supports both engineers and product users. It does not run inside the target
+application and does not change its runtime behavior.
 
 The assistant retrieves context from the target project's `README` and `docs/`,
-connects to a read-only project MCP over stdio, and answers `/help` questions
-about architecture and structure. The MCP exposes `git_branch`, `list_files`,
-and `git_diff`.
+connects to a project MCP over stdio, answers `/help` questions about
+architecture and `/support` questions about the product, and executes bounded
+file goals through `/work`. The MCP exposes live git context, scoped file
+operations, plus selected users and tickets from a local JSON data source.
 
 Current status: working MVP. The CLI, README/docs retrieval, MCP handshake,
-`git_branch`, optional file/diff tools and `/help` are implemented. Tool
-registry hardening, sub-agents, automated review pipelines and production
-metrics are specified in `docs/roadmap.md` and are not presented as complete.
+project tools, JSON support context, `/help`, `/support`, and two deterministic
+file workflows are implemented. A production CRM adapter, tool registry
+hardening, automated pipelines and production metrics remain future work.
 
 ## Run
 
@@ -28,8 +30,37 @@ Interactive examples:
 ```text
 /help Как устроен проект?
 /help Где реализован MCP-клиент?
+/work Найди все места, где используется `ProjectClient`
+/work Подготовь отчет об изменениях
 /exit
 ```
+
+The first `/work` goal searches all bounded UTF-8 project files and returns
+file names, line numbers and matching lines. The second reads the tracked file
+list, README and current git diff, then creates or replaces
+`.assistant/change-report.md`. It returns the resulting diff and produces no
+change when repeated against the same repository state.
+
+Support mode for the travel Telegram agent:
+
+```bash
+cargo run --release -- \
+  --project ../tg-agent \
+  --support-data examples/travel-support-data.json \
+  "/support TICKET-1001 Почему не работает авторизация?"
+```
+
+The assistant retrieves product knowledge from `../tg-agent/README.md` and its
+`docs/`, obtains `TICKET-1001` plus the linked user through MCP, and supplies
+both evidence types to the LLM. Support retrieval treats `docs/user/` as the
+authoritative user flow and uses the remaining documentation only for
+secondary diagnostics. Without an LLM key, it prints the same selected evidence
+for inspection.
+
+The private operator web console is available at
+`https://tg-travel-support.langepas422769.chatgpt.site`. Its source is under
+`web/`. The interface shows the selected ticket and user context, retrieves
+relevant product evidence and prepares an actionable support response.
 
 One-shot mode:
 
@@ -46,7 +77,11 @@ branch with the retrieved source chunks.
 - Recursive `.md`, `.txt`, `.json`, `.yaml`, and `.yml` files under `docs/`
 
 Documents are split into overlapping chunks and ranked locally for each query.
-The selected chunks, source paths, and current git branch are passed to the LLM.
+For `/support`, ticket fields are included in the retrieval query so FAQ and
+documentation ranking reflects the actual failure. Matching `docs/user/`
+chunks are returned first; technical sources fill only the remaining result
+slots. The selected chunks and only the relevant ticket/user context are passed
+to the LLM.
 
 ## Documentation
 
@@ -56,6 +91,7 @@ The selected chunks, source paths, and current git branch are passed to the LLM.
 - `docs/safety.md` — Human-in-the-Loop and tool risk policy
 - `docs/evaluation.md` — testing and AI quality metrics
 - `docs/development.md` — local development and verification
+- `docs/support-data.md` — JSON schema and MCP support tools
 - `docs/roadmap.md` — staged path from MVP to production-ready system
 - `docs/research/production-agent-notes.md` — distilled source material
 
@@ -65,4 +101,5 @@ The selected chunks, source paths, and current git branch are passed to the LLM.
 - Treat the agent as an orchestrator over bounded tools, not an unrestricted shell.
 - Keep project documentation and live repository state as separate evidence sources.
 - Require a human decision before dangerous or externally visible operations.
+- Constrain file reads, searches and authorized writes to the project root.
 - Measure latency, cost, quality and success rate before claiming improvement.

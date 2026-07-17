@@ -13,6 +13,8 @@ application runtime.
 - Project knowledge comes from RAG over README and `docs/`.
 - Live repository state comes through read-only MCP tools.
 - `/help <question>` answers from retrieved evidence and names its sources.
+- `/support` treats target-project `docs/user/` as authoritative product
+  guidance and other documentation as secondary diagnostic evidence.
 - Destructive filesystem operations, configuration changes, commits, pushes,
   deployments and external messages require explicit user approval.
 - Never copy credentials or private project data into logs, metrics or fixtures.
