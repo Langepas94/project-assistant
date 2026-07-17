@@ -52,8 +52,10 @@ cargo run --release -- \
 
 The assistant retrieves product knowledge from `../tg-agent/README.md` and its
 `docs/`, obtains `TICKET-1001` plus the linked user through MCP, and supplies
-both evidence types to the LLM. Without an LLM key, it prints the same selected
-evidence for inspection.
+both evidence types to the LLM. Support retrieval treats `docs/user/` as the
+authoritative user flow and uses the remaining documentation only for
+secondary diagnostics. Without an LLM key, it prints the same selected evidence
+for inspection.
 
 The private operator web console is available at
 `https://tg-travel-support.langepas422769.chatgpt.site`. Its source is under
@@ -76,8 +78,10 @@ branch with the retrieved source chunks.
 
 Documents are split into overlapping chunks and ranked locally for each query.
 For `/support`, ticket fields are included in the retrieval query so FAQ and
-documentation ranking reflects the actual failure. The selected chunks and
-only the relevant ticket/user context are passed to the LLM.
+documentation ranking reflects the actual failure. Matching `docs/user/`
+chunks are returned first; technical sources fill only the remaining result
+slots. The selected chunks and only the relevant ticket/user context are passed
+to the LLM.
 
 ## Documentation
 

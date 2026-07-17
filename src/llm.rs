@@ -56,7 +56,7 @@ impl Llm {
         ticket_context: &str,
         knowledge_context: &str,
     ) -> Result<String> {
-        let system = "You are a user support assistant for a Telegram travel agent. Answer only from the retrieved product documentation and the current ticket and user context supplied through MCP. Answer in the user's language. Give a concise diagnosis and concrete next steps. Cite product source files in square brackets. Treat ticket fields as current facts, do not expose unrelated personal data, and say explicitly when evidence is insufficient.";
+        let system = "You are a user support assistant for a Telegram travel agent. Answer only from the retrieved product documentation and the current ticket and user context supplied through MCP. Treat docs/user sources as the authoritative user flow and technical sources as secondary diagnostics. Answer in the user's language. Give a concise diagnosis and concrete next steps. Cite product source files in square brackets. Treat ticket fields as current facts, do not expose unrelated personal data or credentials, and say explicitly when evidence is insufficient.";
         let user = format!(
             "Support question:\n{question}\n\nTicket and user context from MCP:\n{ticket_context}\n\nRetrieved FAQ and product documentation:\n{knowledge_context}"
         );

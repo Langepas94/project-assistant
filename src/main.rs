@@ -324,7 +324,7 @@ async fn handle_support(
         support_context.ticket.metadata,
         support_context.user.travel_preferences.join(" ")
     );
-    let chunks = rag::retrieve(root, &retrieval_query, 5)?;
+    let chunks = rag::retrieve_support(root, &retrieval_query, 5)?;
     let knowledge_context = rag::render(&chunks);
     let answer = match llm::Llm::from_env() {
         Some(llm) => {

@@ -105,7 +105,8 @@ async fn answer(
         context.ticket.metadata,
         context.user.travel_preferences.join(" ")
     );
-    let sources = rag::retrieve(&state.root, &retrieval_query, 5).map_err(WebError::internal)?;
+    let sources =
+        rag::retrieve_support(&state.root, &retrieval_query, 5).map_err(WebError::internal)?;
     let knowledge = rag::render(&sources);
     let ticket_json = serde_json::to_string_pretty(&context).map_err(WebError::internal)?;
     let answer = match Llm::from_env() {
