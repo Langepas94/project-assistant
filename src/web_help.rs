@@ -48,6 +48,11 @@ struct HelpResponse {
     sources: Vec<rag::Chunk>,
 }
 
+#[derive(Serialize)]
+struct ReviewsResponse {
+    reviews: Vec<crate::github_docs::PullRequestReview>,
+}
+
 pub async fn serve(root: PathBuf, repository: String, reference: String, bind: &str) -> Result<()> {
     let docs = GitHubDocs::new(repository, reference)?;
     let mcp = Arc::new(ProjectClient::connect(root, None).await?);
@@ -64,6 +69,7 @@ pub async fn serve(root: PathBuf, repository: String, reference: String, bind: &
         .route("/styles.css", get(styles))
         .route("/app.js", get(script))
         .route("/api/help", post(help))
+        .route("/api/reviews", get(reviews))
         .route("/health", get(health))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind)
@@ -112,6 +118,17 @@ async fn help(
         .await
         .map_err(|_| WebError::internal("assistant request timed out"))??;
     Ok(Json(result))
+}
+
+async fn reviews(State(state): State<AppState>) -> Result<Json<ReviewsResponse>, WebError> {
+    if !state.limiter.allow().await {
+        return Err(WebError::too_many_requests("hourly request limit reached"));
+    }
+    let reviews = tokio::time::timeout(ANSWER_TIMEOUT, state.docs.reviews(10))
+        .await
+        .map_err(|_| WebError::internal("GitHub review request timed out"))?
+        .map_err(WebError::internal)?;
+    Ok(Json(ReviewsResponse { reviews }))
 }
 
 async fn answer(state: &AppState, question: &str) -> Result<HelpResponse, WebError> {

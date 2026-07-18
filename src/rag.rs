@@ -31,6 +31,14 @@ pub fn retrieve_support(root: &Path, query: &str, limit: usize) -> Result<Vec<Ch
     Ok(result)
 }
 
+pub fn retrieve_documents(
+    documents: Vec<(String, String)>,
+    query: &str,
+    limit: usize,
+) -> Vec<Chunk> {
+    rank_chunks(chunks_from_documents(documents), query, limit)
+}
+
 pub(crate) fn rank_chunks(chunks: Vec<Chunk>, query: &str, limit: usize) -> Vec<Chunk> {
     let query_terms = expanded_query_terms(query);
     let document_frequency = document_frequency(&chunks);
@@ -284,5 +292,23 @@ mod tests {
             .iter()
             .any(|chunk| chunk.source == "docs/troubleshooting.md"));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn retrieves_relevant_changed_code() {
+        let documents = vec![
+            (
+                "src/auth.rs".to_string(),
+                "fn validate_password(password: &str) -> bool".to_string(),
+            ),
+            (
+                "src/weather.rs".to_string(),
+                "fn load_forecast(city: &str)".to_string(),
+            ),
+        ];
+
+        let result = retrieve_documents(documents, "password validation", 1);
+
+        assert_eq!(result[0].source, "src/auth.rs");
     }
 }

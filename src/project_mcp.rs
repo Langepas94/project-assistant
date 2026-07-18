@@ -46,6 +46,12 @@ struct SearchRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct RevisionRequest {
+    base: String,
+    head: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct WriteRequest {
     path: String,
     content: String,
@@ -111,6 +117,36 @@ impl ProjectServer {
         } else {
             format!("{unstaged}\n{staged}").trim().to_string()
         }
+    }
+
+    #[tool(description = "Get the changed file paths between two git revisions")]
+    fn git_changed_files(
+        &self,
+        Parameters(RevisionRequest { base, head }): Parameters<RevisionRequest>,
+    ) -> Result<String, String> {
+        validate_revision(&base)?;
+        validate_revision(&head)?;
+        let range = format!("{base}...{head}");
+        let output = self.git(
+            &["diff", "--name-only", "--diff-filter=ACMRTD", &range, "--"],
+            30_000,
+        );
+        git_result(output)
+    }
+
+    #[tool(description = "Get the pull-request diff between two git revisions")]
+    fn git_pr_diff(
+        &self,
+        Parameters(RevisionRequest { base, head }): Parameters<RevisionRequest>,
+    ) -> Result<String, String> {
+        validate_revision(&base)?;
+        validate_revision(&head)?;
+        let range = format!("{base}...{head}");
+        let output = self.git(
+            &["diff", "--no-ext-diff", "--unified=80", &range, "--"],
+            60_000,
+        );
+        git_result(output)
     }
 
     #[tool(description = "Get concise tracked and untracked working-tree status")]
@@ -189,6 +225,27 @@ impl ProjectServer {
             .context(&ticket_id)
             .map_err(|error| error.to_string())?;
         serde_json::to_string_pretty(&context).map_err(|error| error.to_string())
+    }
+}
+
+fn validate_revision(revision: &str) -> Result<(), String> {
+    if revision.is_empty()
+        || revision.starts_with('-')
+        || revision.contains("..")
+        || !revision
+            .chars()
+            .all(|value| value.is_ascii_alphanumeric() || matches!(value, '.' | '_' | '/' | '-'))
+    {
+        return Err(format!("invalid git revision: {revision}"));
+    }
+    Ok(())
+}
+
+fn git_result(output: String) -> Result<String, String> {
+    if output.starts_with("git error:") {
+        Err(output)
+    } else {
+        Ok(output)
     }
 }
 
@@ -333,6 +390,65 @@ mod tests {
 
         assert!(status.contains("visible.txt"));
         assert!(!status.contains(".assistant"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn validates_git_revisions() {
+        assert!(validate_revision("0123456789abcdef").is_ok());
+        assert!(validate_revision("origin/feature-review").is_ok());
+        assert!(validate_revision("--output=/tmp/result").is_err());
+        assert!(validate_revision("main..head").is_err());
+        assert!(validate_revision("main head").is_err());
+    }
+
+    #[test]
+    fn returns_pull_request_files_and_diff() {
+        let root =
+            std::env::temp_dir().join(format!("project-assistant-pr-diff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let run = |arguments: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(arguments)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        };
+        run(&["init", "-q"]);
+        run(&["config", "user.name", "Project Assistant"]);
+        run(&["config", "user.email", "assistant@example.invalid"]);
+        std::fs::write(root.join("src.rs"), "fn stable() {}\n").unwrap();
+        std::fs::write(root.join("deleted.rs"), "fn removed() {}\n").unwrap();
+        run(&["add", "src.rs", "deleted.rs"]);
+        run(&["commit", "-qm", "base"]);
+        let base = run(&["rev-parse", "HEAD"]);
+        std::fs::write(root.join("src.rs"), "fn changed() {}\n").unwrap();
+        std::fs::remove_file(root.join("deleted.rs")).unwrap();
+        run(&["add", "src.rs", "deleted.rs"]);
+        run(&["commit", "-qm", "head"]);
+        let head = run(&["rev-parse", "HEAD"]);
+        let server = ProjectServer::new(root.clone(), None);
+        let request = RevisionRequest { base, head };
+
+        let files = server
+            .git_changed_files(Parameters(RevisionRequest {
+                base: request.base.clone(),
+                head: request.head.clone(),
+            }))
+            .unwrap();
+        let diff = server.git_pr_diff(Parameters(request)).unwrap();
+
+        assert_eq!(files, "deleted.rs\nsrc.rs");
+        assert!(diff.contains("-fn stable() {}"));
+        assert!(diff.contains("+fn changed() {}"));
+        assert!(diff.contains("-fn removed() {}"));
         let _ = std::fs::remove_dir_all(root);
     }
 }

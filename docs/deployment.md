@@ -22,9 +22,11 @@ LLM_MODEL=deepseek-v4-flash
 ```
 
 `GITHUB_TOKEN` is optional for a public repository and recommended when the
-deployment needs authenticated GitHub API limits. Secrets and the LLM endpoint
-stay in server-side environment files and are never returned to the browser.
-The repository contains neither a working endpoint nor a credential.
+deployment needs authenticated GitHub API limits or access to private PR
+comments. The token needs read-only repository access; PR comment writes remain
+inside GitHub Actions. Secrets and the LLM endpoint stay in server-side
+environment files and are never returned to the browser. The repository
+contains neither a working endpoint nor a credential.
 
 ## Service command
 
@@ -36,10 +38,11 @@ The repository contains neither a working endpoint nor a credential.
   --assistant-web 0.0.0.0:8083
 ```
 
-`/health` is available for service checks. Public `/api/help` access is bounded
-by an in-memory hourly request limit and a concurrency limit. A domain and TLS
-reverse proxy can replace the direct VPS port without changing the application
-command contract.
+`/health` is available for service checks. Public `/api/help` and
+`/api/reviews` access is bounded by an in-memory hourly request limit. The
+review endpoint returns marker-based bot comments for open PRs in the configured
+GitHub repository. A domain and TLS reverse proxy can replace the direct VPS
+port without changing the application command contract.
 
 ## Verification
 
@@ -50,3 +53,7 @@ command contract.
 4. Confirm the reported branch matches `git -C /opt/tg-agent branch
    --show-current`.
 5. Confirm the Telegram bot service remains healthy.
+6. Open or update a PR and confirm the AI Review workflow creates one bot
+   comment.
+7. Confirm the same review appears in the web AI-review section.
+8. Post `/ai-review` in the PR and confirm both views update.

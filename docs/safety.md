@@ -22,6 +22,16 @@ the goal to change-report generation. Direct MCP writes without the
 `authorized` flag fail closed. Reads and writes reject paths outside the project
 root, symbolic-link traversal and files larger than the configured bound.
 
+Enabling `.github/workflows/ai-review.yml` and granting its scoped
+`pull-requests: write` permission is repository-owner authorization for its
+single marker-based review comment. The workflow does not execute fork code
+with repository secrets: `pull_request_target` builds the trusted reviewer from
+`main` and obtains PR content only through bounded GitHub API reads. It never
+checks out or executes PR source. Manual commands are accepted only from an
+owner, member or collaborator. The workflow cannot merge or change check
+conclusions. Removing the workflow or its write permission revokes that
+authorization.
+
 ## Approval Request
 
 An approval prompt must state the exact tool, target, important parameters,

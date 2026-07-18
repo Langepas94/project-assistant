@@ -49,6 +49,26 @@ cargo run --release -- --project . \
 The generated report is stored at `.assistant/change-report.md`. Re-running the
 same goal against unchanged tracked state is idempotent.
 
+Pull-request review can be run locally with two commit SHAs:
+
+```bash
+export LLM_API_KEY=...
+export LLM_BASE_URL=<OPENAI_COMPATIBLE_ENDPOINT>
+export LLM_MODEL=<MODEL_ID>
+cargo run --release -- --project . \
+  "/review $(git rev-parse origin/main) $(git rev-parse HEAD)"
+```
+
+For the GitHub demonstration, configure the same three values as Actions
+secrets, ensure the workflow is already on the default branch, and open any PR.
+The AI Review workflow updates one PR comment and uploads `ai-review.md` as a
+run artifact. Add `/ai-review` or `/review` as a PR comment from an owner,
+member or collaborator to rerun it manually.
+
+The developer web configured for the same repository loads that exact bot
+comment through `/api/reviews`. Use the interface's refresh button to verify
+that the PR result and deployed view are identical.
+
 The operator web console lives in `web/` and is validated independently:
 
 ```bash

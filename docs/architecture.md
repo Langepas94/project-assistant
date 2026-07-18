@@ -3,7 +3,7 @@
 ## Current MVP
 
 ```text
-CLI /help, /support or /work
+CLI /help, /support, /work or /review
    |
    v
 Orchestrator
@@ -46,6 +46,21 @@ with explicit task authorization. `src/file_ops.rs` rejects absolute paths,
 parent traversal, symbolic-link traversal, oversized files and unauthorized
 writes.
 
+`/review <base> <head>` requests the changed paths and bounded diff through
+MCP. Documentation chunks are ranked against the diff, while current contents
+of changed UTF-8 files are read through MCP and ranked as code evidence. The
+LLM receives only those bounded inputs and must return potential bugs,
+architecture issues and recommendations. The AI Review workflow invokes this
+command automatically for every new or synchronized PR and after an authorized
+`/ai-review` or `/review` PR comment. It updates a single marker-based bot
+comment instead of appending duplicates. The developer web API retrieves these
+same comments from GitHub and renders them alongside the project assistant.
+
+The workflow uses `pull_request_target` only to execute trusted reviewer code
+from `main`. PR metadata, diff, documentation and changed files are fetched
+through the GitHub API and never checked out, built or run, so fork content
+remains untrusted evidence rather than executable workflow code.
+
 ## Target Architecture
 
 ```text
@@ -84,6 +99,7 @@ Documentation evidence and live project evidence remain distinct:
 
 - RAG explains intended structure, conventions and contracts.
 - MCP reports current branch, tracked files and diff.
+- PR review MCP tools report changed files and a bounded base-to-head diff.
 - File MCP tools return current file content, cross-file matches and write diffs.
 - Support MCP reports the selected ticket and linked user.
 - Future AST tools report symbols and references.

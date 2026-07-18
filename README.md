@@ -11,9 +11,9 @@ file goals through `/work`. The MCP exposes live git context, scoped file
 operations, plus selected users and tickets from a local JSON data source.
 
 Current status: working MVP. The CLI, README/docs retrieval, MCP handshake,
-project tools, JSON support context, `/help`, `/support`, and two deterministic
-file workflows are implemented. A production CRM adapter, tool registry
-hardening, automated pipelines and production metrics remain future work.
+project tools, JSON support context, `/help`, `/support`, two deterministic
+file workflows and automatic pull-request review are implemented. A production
+CRM adapter, tool registry hardening and production metrics remain future work.
 
 ## Run
 
@@ -70,6 +70,37 @@ cargo run --release -- --project ../tg-agent "/help Как устроен про
 
 Without an LLM key, the command still verifies MCP and prints the current
 branch with the retrieved source chunks.
+
+## Automatic pull-request review
+
+`.github/workflows/ai-review.yml` runs automatically for every new and updated
+pull request. The trusted reviewer is built from `main`; pull-request code,
+diff and documentation are fetched as data through the GitHub API and are never
+checked out or executed. The workflow passes the PR to `/review-github`, ranks
+relevant README/docs and changed-code chunks, and
+publishes one updated Markdown comment with these sections:
+
+- Potential bugs
+- Architecture issues
+- Recommendations
+
+Configure repository Actions secrets `LLM_API_KEY`, `LLM_BASE_URL` and
+`LLM_MODEL` before opening the demonstration PR. The workflow must first be
+present on the repository's default branch. A repository owner, member or
+collaborator can request the same review again by posting `/ai-review` or
+`/review` as a PR comment.
+
+The deployed developer interface reads the same marker-based bot comments from
+the repository configured with `--github-repo` and shows them in its AI-review
+section. GitHub is the single source of truth; the web interface does not keep
+a separate copy of a review.
+
+The same review can be inspected locally:
+
+```bash
+cargo run --release -- --project /path/to/repository \
+  "/review <base-commit-sha> <head-commit-sha>"
+```
 
 ## Developer assistant web
 

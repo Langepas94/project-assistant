@@ -7,6 +7,8 @@ const sources = document.querySelector('#sources');
 const sourceCount = document.querySelector('#sourceCount');
 const branch = document.querySelector('#branch');
 const commit = document.querySelector('#commit');
+const reviews = document.querySelector('#reviews');
+const refreshReviews = document.querySelector('#refreshReviews');
 const commands = [
   { name: '/help', description: 'Ответить по README, docs и текущему состоянию проекта', template: '/help ' }
 ];
@@ -81,6 +83,8 @@ document.querySelectorAll('[data-prompt]').forEach(button => {
   });
 });
 
+refreshReviews.addEventListener('click', loadReviews);
+
 document.addEventListener('click', event => {
   if (!commandMenu.contains(event.target) && event.target !== command) hideCommandMenu();
 });
@@ -117,8 +121,32 @@ function renderSources(items) {
   sources.innerHTML = items.map((item, index) => `<details class="source-card"><summary>${String(index + 1).padStart(2, '0')} · ${escapeHtml(item.source)}</summary><p>${escapeHtml(item.text.slice(0, 500))}${item.text.length > 500 ? '…' : ''}</p></details>`).join('');
 }
 
+async function loadReviews() {
+  refreshReviews.disabled = true;
+  reviews.innerHTML = '<p class="empty-state">Проверяю PR-комментарии в GitHub…</p>';
+  try {
+    const response = await fetch('/api/reviews');
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Ошибка сервера');
+    renderReviews(body.reviews);
+  } catch (error) {
+    reviews.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+  } finally {
+    refreshReviews.disabled = false;
+  }
+}
+
+function renderReviews(items) {
+  if (!items.length) {
+    reviews.innerHTML = '<p class="empty-state">Для открытых PR пока нет AI-review. Создайте PR или напишите в нём <code>/ai-review</code>.</p>';
+    return;
+  }
+  reviews.innerHTML = items.map(item => `<article class="review-card"><div class="review-head"><div><span>PR #${item.number}</span><h3>${escapeHtml(item.title)}</h3></div><a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Открыть в GitHub</a></div><div class="review-meta"><span>commit ${escapeHtml(item.head_sha.slice(0, 12))}</span><span>${escapeHtml(new Date(item.updated_at).toLocaleString('ru-RU'))}</span></div><pre>${escapeHtml(item.review)}</pre></article>`).join('');
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
 }
 
 command.focus();
+loadReviews();
