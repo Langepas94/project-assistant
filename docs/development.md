@@ -49,6 +49,19 @@ cargo run --release -- --project . \
 The generated report is stored at `.assistant/change-report.md`. Re-running the
 same goal against unchanged tracked state is idempotent.
 
+Local browser mode exposes the same file workflows only on a loopback listener:
+
+```bash
+cargo run --release -- \
+  --project /path/to/repository \
+  --github-repo owner/repository \
+  --assistant-web 127.0.0.1:8082
+```
+
+Usage search reads and analyzes matching files immediately. A change report is
+shown as a diff and is written only after the user selects `Apply changes`.
+Binding the assistant to `0.0.0.0` disables both `/api/work` operations.
+
 Pull-request review can be run locally with two commit SHAs:
 
 ```bash

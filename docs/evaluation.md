@@ -12,6 +12,8 @@
 - `/support` parsing, ticket scoping and source attribution.
 - Cross-file search ordering, paths, line numbers and result bounds.
 - Idempotent report writes and returned diffs.
+- Local web work preview, loopback gating and single-use approval.
+- Rejection of writes when a file changes between preview and approval.
 - Rejection of unauthorized writes and paths outside the project root.
 - Git revision validation, changed-file listing and base-to-head PR diff.
 - Retrieval relevance across changed-code documents.
@@ -35,6 +37,9 @@ Initial scenarios:
    in one updated PR comment.
 9. `/ai-review` reruns the pipeline without creating a duplicate comment.
 10. The deployed review API returns the same marker-based GitHub comment.
+11. Local web usage search reads matches from at least two project files.
+12. Local web change-report preview performs no write until approval and rejects
+    a stale preview.
 
 ## Metrics
 

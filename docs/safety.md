@@ -16,11 +16,15 @@ can run. Model confidence never replaces authorization.
 | External | Commit, push, PR comment, message, deployment | Require explicit confirmation immediately before execution |
 | Destructive | File deletion, history rewrite, production data change | Deny by default; require specific confirmation and safeguards |
 
-The `/work` command is explicit task authorization for the supported local
-write workflow. The orchestrator passes that authorization only after routing
-the goal to change-report generation. Direct MCP writes without the
+CLI `/work` is explicit task authorization for the supported local write
+workflow. Local web `/work` first returns the exact target and diff, then
+requires a single-use approval token before writing. Web mutation is disabled
+unless the listener is bound to a loopback address. The approval expires after
+ten minutes and is consumed before execution. Direct MCP writes without the
 `authorized` flag fail closed. Reads and writes reject paths outside the project
-root, symbolic-link traversal and files larger than the configured bound.
+root, symbolic-link traversal and files larger than the configured bound. A
+content fingerprint from preview prevents overwriting a file that changed
+before approval.
 
 Enabling `.github/workflows/ai-review.yml` and granting its scoped
 `pull-requests: write` permission is repository-owner authorization for its

@@ -3,7 +3,7 @@
 ## Current MVP
 
 ```text
-CLI /help, /support, /work or /review
+CLI or local web /help, /support, /work or /review
    |
    v
 Orchestrator
@@ -25,7 +25,8 @@ README + docs       stdio MCP server
 ```
 
 `src/main.rs` parses the project path, starts the MCP connection, dispatches
-commands and assembles evidence. `src/rag.rs` discovers documentation, chunks
+commands and assembles evidence. `src/work.rs` owns deterministic file-goal
+routing and orchestration shared by the CLI and local web. `src/rag.rs` discovers documentation, chunks
 it and ranks chunks deterministically. `src/project_mcp.rs` contains both sides
 of the stdio MCP connection. `src/llm.rs` performs an OpenAI-compatible request
 and constrains the answer to supplied evidence.
@@ -39,12 +40,22 @@ fields, and sends the selected product documentation and scoped context to the
 support prompt. A CRM can replace the JSON store behind the same MCP contracts.
 
 `/work` uses a deterministic intent router for supported file goals. Usage
-search invokes the MCP `search_files` tool across bounded UTF-8 files. Change
+search invokes the MCP `search_files` tool across bounded UTF-8 files, then
+reads and summarizes the matched files through `read_file`. Change
 report generation calls `git_branch`, `list_files`, `git_status`, `read_file`
-and `git_diff`, renders a stable Markdown artifact, and invokes `write_file`
-with explicit task authorization. `src/file_ops.rs` rejects absolute paths,
+and `git_diff`, renders a stable Markdown artifact, and calls `preview_write`.
+CLI `/work` is explicit authorization and applies that plan immediately. The
+local web returns the preview first and invokes `write_file` only with a
+single-use approval token. `src/file_ops.rs` rejects absolute paths,
 parent traversal, symbolic-link traversal, oversized files and unauthorized
-writes.
+writes. It also rejects a write when the file fingerprint differs from the
+content observed during preview.
+
+File-changing web endpoints are enabled only when the HTTP listener is bound
+to a loopback address. A deployed listener such as `0.0.0.0` retains `/help`
+and review reads but cannot plan or apply local file work. Pending plans live
+only in process memory, expire after ten minutes and are removed on apply or
+cancel before any write is attempted, so approvals cannot be replayed.
 
 `/review <base> <head>` requests the changed paths and bounded diff through
 MCP. Documentation chunks are ranked against the diff, while current contents

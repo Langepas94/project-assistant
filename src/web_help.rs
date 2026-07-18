@@ -8,20 +8,29 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
+    net::SocketAddr,
     path::PathBuf,
-    sync::Arc,
-    time::{Duration, Instant},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Mutex, Semaphore};
 
-use crate::{github_docs::GitHubDocs, llm::Llm, project_mcp::ProjectClient, rag};
+use crate::{
+    file_ops::WriteResult, github_docs::GitHubDocs, llm::Llm, project_mcp::ProjectClient, rag, work,
+};
 
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 const RATE_WINDOW: Duration = Duration::from_secs(60 * 60);
 const RATE_LIMIT: usize = 60;
 const MAX_CONCURRENT_ANSWERS: usize = 2;
 const MAX_COMMAND_LENGTH: usize = 1_000;
+const WORK_TIMEOUT: Duration = Duration::from_secs(30);
+const APPROVAL_LIFETIME: Duration = Duration::from_secs(10 * 60);
+const MAX_PENDING_APPROVALS: usize = 32;
 
 #[derive(Clone)]
 struct AppState {
@@ -29,10 +38,18 @@ struct AppState {
     mcp: Arc<ProjectClient>,
     limiter: Arc<RateLimiter>,
     concurrency: Arc<Semaphore>,
+    work_enabled: bool,
+    pending_work: Arc<Mutex<HashMap<String, PendingWork>>>,
+    token_counter: Arc<AtomicU64>,
 }
 
 struct RateLimiter {
     requests: Mutex<VecDeque<Instant>>,
+}
+
+struct PendingWork {
+    plan: work::ChangePlan,
+    created_at: Instant,
 }
 
 #[derive(Deserialize)]
@@ -48,12 +65,47 @@ struct HelpResponse {
     sources: Vec<rag::Chunk>,
 }
 
+#[derive(Deserialize)]
+struct WorkRequest {
+    command: String,
+}
+
+#[derive(Deserialize)]
+struct ApplyWorkRequest {
+    approval_token: String,
+}
+
+#[derive(Serialize)]
+struct CapabilitiesResponse {
+    local_work: bool,
+}
+
+#[derive(Serialize)]
+struct WorkPlanResponse {
+    prepared: work::PreparedWork,
+    approval_token: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ApplyWorkResponse {
+    result: WriteResult,
+}
+
+#[derive(Serialize)]
+struct CancelWorkResponse {
+    cancelled: bool,
+}
+
 #[derive(Serialize)]
 struct ReviewsResponse {
     reviews: Vec<crate::github_docs::PullRequestReview>,
 }
 
 pub async fn serve(root: PathBuf, repository: String, reference: String, bind: &str) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .with_context(|| format!("cannot bind assistant web server to {bind}"))?;
+    let work_enabled = work_enabled_for_addr(listener.local_addr()?);
     let docs = GitHubDocs::new(repository, reference)?;
     let mcp = Arc::new(ProjectClient::connect(root, None).await?);
     let state = AppState {
@@ -63,18 +115,22 @@ pub async fn serve(root: PathBuf, repository: String, reference: String, bind: &
             requests: Mutex::new(VecDeque::new()),
         }),
         concurrency: Arc::new(Semaphore::new(MAX_CONCURRENT_ANSWERS)),
+        work_enabled,
+        pending_work: Arc::new(Mutex::new(HashMap::new())),
+        token_counter: Arc::new(AtomicU64::new(0)),
     };
     let app = Router::new()
         .route("/", get(index))
         .route("/styles.css", get(styles))
         .route("/app.js", get(script))
         .route("/api/help", post(help))
+        .route("/api/capabilities", get(capabilities))
+        .route("/api/work/plan", post(plan_work))
+        .route("/api/work/apply", post(apply_work))
+        .route("/api/work/cancel", post(cancel_work))
         .route("/api/reviews", get(reviews))
         .route("/health", get(health))
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind(bind)
-        .await
-        .with_context(|| format!("cannot bind assistant web server to {bind}"))?;
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -99,6 +155,12 @@ async fn script() -> impl IntoResponse {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
+    Json(CapabilitiesResponse {
+        local_work: state.work_enabled,
+    })
 }
 
 async fn help(
@@ -129,6 +191,81 @@ async fn reviews(State(state): State<AppState>) -> Result<Json<ReviewsResponse>,
         .map_err(|_| WebError::internal("GitHub review request timed out"))?
         .map_err(WebError::internal)?;
     Ok(Json(ReviewsResponse { reviews }))
+}
+
+async fn plan_work(
+    State(state): State<AppState>,
+    Json(request): Json<WorkRequest>,
+) -> Result<Json<WorkPlanResponse>, WebError> {
+    require_local_work(&state)?;
+    if !state.limiter.allow().await {
+        return Err(WebError::too_many_requests("hourly request limit reached"));
+    }
+    let goal = parse_work_command(&request.command)?;
+    let prepared = tokio::time::timeout(WORK_TIMEOUT, work::prepare(&state.mcp, goal))
+        .await
+        .map_err(|_| WebError::internal("work planning timed out"))?
+        .map_err(WebError::bad_request_error)?;
+    let approval_token = match &prepared {
+        work::PreparedWork::ChangePlan(plan) if plan.changed => {
+            let token = next_approval_token(&state);
+            let mut pending = state.pending_work.lock().await;
+            pending.retain(|_, item| item.created_at.elapsed() < APPROVAL_LIFETIME);
+            if pending.len() >= MAX_PENDING_APPROVALS {
+                return Err(WebError::too_many_requests("too many pending approvals"));
+            }
+            pending.insert(
+                token.clone(),
+                PendingWork {
+                    plan: plan.clone(),
+                    created_at: Instant::now(),
+                },
+            );
+            Some(token)
+        }
+        _ => None,
+    };
+    Ok(Json(WorkPlanResponse {
+        prepared,
+        approval_token,
+    }))
+}
+
+async fn apply_work(
+    State(state): State<AppState>,
+    Json(request): Json<ApplyWorkRequest>,
+) -> Result<Json<ApplyWorkResponse>, WebError> {
+    require_local_work(&state)?;
+    let pending = state
+        .pending_work
+        .lock()
+        .await
+        .remove(request.approval_token.trim())
+        .ok_or_else(|| WebError::bad_request("approval is missing, expired, or already used"))?;
+    if pending.created_at.elapsed() >= APPROVAL_LIFETIME {
+        return Err(WebError::bad_request(
+            "approval expired; prepare the work again",
+        ));
+    }
+    let result = tokio::time::timeout(WORK_TIMEOUT, work::apply(&state.mcp, &pending.plan))
+        .await
+        .map_err(|_| WebError::internal("file write timed out"))?
+        .map_err(WebError::bad_request_error)?;
+    Ok(Json(ApplyWorkResponse { result }))
+}
+
+async fn cancel_work(
+    State(state): State<AppState>,
+    Json(request): Json<ApplyWorkRequest>,
+) -> Result<Json<CancelWorkResponse>, WebError> {
+    require_local_work(&state)?;
+    let cancelled = state
+        .pending_work
+        .lock()
+        .await
+        .remove(request.approval_token.trim())
+        .is_some();
+    Ok(Json(CancelWorkResponse { cancelled }))
 }
 
 async fn answer(state: &AppState, question: &str) -> Result<HelpResponse, WebError> {
@@ -172,6 +309,45 @@ fn parse_help_command(command: &str) -> Result<&str, WebError> {
     Ok(question)
 }
 
+fn parse_work_command(command: &str) -> Result<&str, WebError> {
+    let command = command.trim();
+    if command.chars().count() > MAX_COMMAND_LENGTH {
+        return Err(WebError::bad_request("command is too long"));
+    }
+    let goal = command
+        .strip_prefix("/work")
+        .filter(|_| command == "/work" || command.starts_with("/work "))
+        .map(str::trim)
+        .ok_or_else(|| WebError::bad_request("use /work <file-oriented goal>"))?;
+    if goal.is_empty() {
+        return Err(WebError::bad_request("use /work <file-oriented goal>"));
+    }
+    Ok(goal)
+}
+
+fn require_local_work(state: &AppState) -> Result<(), WebError> {
+    if state.work_enabled {
+        Ok(())
+    } else {
+        Err(WebError::forbidden(
+            "file work is available only when the assistant listens on a loopback address",
+        ))
+    }
+}
+
+fn work_enabled_for_addr(address: SocketAddr) -> bool {
+    address.ip().is_loopback()
+}
+
+fn next_approval_token(state: &AppState) -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let counter = state.token_counter.fetch_add(1, Ordering::Relaxed);
+    format!("{timestamp:x}-{counter:x}")
+}
+
 impl RateLimiter {
     async fn allow(&self) -> bool {
         let now = Instant::now();
@@ -202,6 +378,14 @@ impl WebError {
         Self(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
     }
 
+    fn bad_request_error(error: impl std::fmt::Display) -> Self {
+        Self(StatusCode::BAD_REQUEST, error.to_string())
+    }
+
+    fn forbidden(message: &str) -> Self {
+        Self(StatusCode::FORBIDDEN, message.to_string())
+    }
+
     fn too_many_requests(message: &str) -> Self {
         Self(StatusCode::TOO_MANY_REQUESTS, message.to_string())
     }
@@ -227,6 +411,23 @@ mod tests {
         assert!(parse_help_command("/help").is_err());
         assert!(parse_help_command("/helper test").is_err());
         assert!(parse_help_command(&format!("/help {}", "a".repeat(1_001))).is_err());
+    }
+
+    #[test]
+    fn accepts_only_work_commands_with_goals() {
+        assert_eq!(
+            parse_work_command("/work Найди использования `ProjectClient`").unwrap(),
+            "Найди использования `ProjectClient`"
+        );
+        assert!(parse_work_command("/work").is_err());
+        assert!(parse_work_command("/help test").is_err());
+    }
+
+    #[test]
+    fn enables_file_work_only_for_loopback() {
+        assert!(work_enabled_for_addr("127.0.0.1:8082".parse().unwrap()));
+        assert!(work_enabled_for_addr("[::1]:8082".parse().unwrap()));
+        assert!(!work_enabled_for_addr("0.0.0.0:8082".parse().unwrap()));
     }
 
     #[tokio::test]

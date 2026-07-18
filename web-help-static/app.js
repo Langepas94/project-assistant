@@ -9,14 +9,23 @@ const branch = document.querySelector('#branch');
 const commit = document.querySelector('#commit');
 const reviews = document.querySelector('#reviews');
 const refreshReviews = document.querySelector('#refreshReviews');
+const workPlan = document.querySelector('#workPlan');
+const workSummary = document.querySelector('#workSummary');
+const workTools = document.querySelector('#workTools');
+const workFiles = document.querySelector('#workFiles');
+const workDiff = document.querySelector('#workDiff');
+const applyWork = document.querySelector('#applyWork');
+const cancelWork = document.querySelector('#cancelWork');
 const commands = [
   { name: '/help', description: 'Ответить по README, docs и текущему состоянию проекта', template: '/help ' }
 ];
 let activeCommand = 0;
+let approvalToken = null;
 
 question.addEventListener('submit', async event => {
   event.preventDefault();
   hideCommandMenu();
+  hideWorkPlan();
   const value = command.value.trim();
   if (!value) {
     command.focus();
@@ -25,27 +34,102 @@ question.addEventListener('submit', async event => {
   const button = question.querySelector('button[type="submit"]');
   button.disabled = true;
   answer.className = 'answer-card loading';
-  answer.textContent = 'Проверяю GitHub, документацию и состояние проекта через MCP…';
+  answer.textContent = value.startsWith('/work')
+    ? 'Исследую файлы проекта через MCP и готовлю воспроизводимый результат…'
+    : 'Проверяю GitHub, документацию и состояние проекта через MCP…';
   try {
-    const response = await fetch('/api/help', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ command: value })
-    });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || 'Ошибка сервера');
-    answer.className = 'answer-card';
-    answer.textContent = body.answer;
-    branch.textContent = body.branch;
-    commit.textContent = body.documentation_commit.slice(0, 12);
-    renderSources(body.sources);
+    if (value.startsWith('/work')) {
+      await submitWork(value);
+    } else {
+      await submitHelp(value);
+    }
   } catch (error) {
     answer.className = 'answer-card';
     answer.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
   } finally {
     button.disabled = false;
+  }
+});
+
+async function submitHelp(value) {
+  const body = await requestJson('/api/help', { command: value });
+  answer.className = 'answer-card';
+  answer.textContent = body.answer;
+  branch.textContent = body.branch;
+  commit.textContent = body.documentation_commit.slice(0, 12);
+  renderSources(body.sources);
+}
+
+async function submitWork(value) {
+  const body = await requestJson('/api/work/plan', { command: value });
+  const prepared = body.prepared;
+  answer.className = 'answer-card';
+  if (prepared.result === 'search') {
+    const items = prepared.matches.map(item => `${item.path}:${item.line}  ${item.text}`);
+    answer.textContent = `${prepared.summary}\n\n${items.join('\n') || 'Совпадений нет'}`;
+    renderWorkActivity(prepared);
+    return;
+  }
+  approvalToken = body.approval_token;
+  answer.textContent = prepared.summary;
+  workPlan.hidden = false;
+  workSummary.textContent = prepared.summary;
+  workTools.textContent = prepared.tools.join(' → ');
+  workFiles.textContent = prepared.files_read.join(', ') || 'нет';
+  workDiff.textContent = prepared.diff;
+  applyWork.hidden = !approvalToken;
+  cancelWork.hidden = !approvalToken;
+}
+
+function renderWorkActivity(prepared) {
+  workPlan.hidden = false;
+  workSummary.textContent = prepared.summary;
+  workTools.textContent = prepared.tools.join(' → ');
+  workFiles.textContent = prepared.files_read.join(', ') || 'нет';
+  workDiff.textContent = prepared.analysis
+    .map(item => `${item.path}: ${item.matches} совпадений, ${item.lines} строк прочитано`)
+    .join('\n');
+  applyWork.hidden = true;
+  cancelWork.hidden = true;
+}
+
+applyWork.addEventListener('click', async () => {
+  if (!approvalToken) return;
+  applyWork.disabled = true;
+  cancelWork.disabled = true;
+  try {
+    const body = await requestJson('/api/work/apply', { approval_token: approvalToken });
+    approvalToken = null;
+    answer.className = 'answer-card';
+    answer.textContent = body.result.changed
+      ? `Файл ${body.result.path} сохранён.\n\n${body.result.diff}`
+      : `Файл ${body.result.path} уже был актуален.`;
+    hideWorkPlan();
+  } catch (error) {
+    approvalToken = null;
+    answer.className = 'answer-card';
+    answer.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+    hideWorkPlan();
+  } finally {
+    applyWork.disabled = false;
+    cancelWork.disabled = false;
+  }
+});
+
+cancelWork.addEventListener('click', async () => {
+  const token = approvalToken;
+  cancelWork.disabled = true;
+  try {
+    if (token) await requestJson('/api/work/cancel', { approval_token: token });
+    hideWorkPlan();
+    answer.className = 'answer-card';
+    answer.textContent = 'Изменения отменены. Файлы не записывались.';
+  } catch (error) {
+    hideWorkPlan();
+    answer.className = 'answer-card';
+    answer.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+  } finally {
+    cancelWork.disabled = false;
   }
 });
 
@@ -115,10 +199,27 @@ function hideCommandMenu() {
   commandMenu.hidden = true;
 }
 
+function hideWorkPlan() {
+  workPlan.hidden = true;
+  approvalToken = null;
+}
+
 function renderSources(items) {
   evidence.hidden = false;
   sourceCount.textContent = `${items.length} фрагментов`;
   sources.innerHTML = items.map((item, index) => `<details class="source-card"><summary>${String(index + 1).padStart(2, '0')} · ${escapeHtml(item.source)}</summary><p>${escapeHtml(item.text.slice(0, 500))}${item.text.length > 500 ? '…' : ''}</p></details>`).join('');
+}
+
+async function loadCapabilities() {
+  try {
+    const response = await fetch('/api/capabilities');
+    const body = await response.json();
+    if (!body.local_work) return;
+    commands.push({ name: '/work', description: 'Исследовать файлы, подготовить diff и применить подтверждённую запись', template: '/work ' });
+    document.querySelectorAll('[data-local-work]').forEach(item => { item.hidden = false; });
+  } catch (_) {
+    document.querySelectorAll('[data-local-work]').forEach(item => { item.hidden = true; });
+  }
 }
 
 async function loadReviews() {
@@ -144,9 +245,21 @@ function renderReviews(items) {
   reviews.innerHTML = items.map(item => `<article class="review-card"><div class="review-head"><div><span>PR #${item.number}</span><h3>${escapeHtml(item.title)}</h3></div><a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Открыть в GitHub</a></div><div class="review-meta"><span>commit ${escapeHtml(item.head_sha.slice(0, 12))}</span><span>${escapeHtml(new Date(item.updated_at).toLocaleString('ru-RU'))}</span></div><pre>${escapeHtml(item.review)}</pre></article>`).join('');
 }
 
+async function requestJson(url, payload) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'Ошибка сервера');
+  return body;
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
 }
 
 command.focus();
+loadCapabilities();
 loadReviews();

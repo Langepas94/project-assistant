@@ -17,8 +17,8 @@
   <main class="shell">
     <section class="intro">
       <p class="eyebrow">Developer assistant</p>
-      <h1>Что хотите узнать о проекте?</h1>
-      <p>Ответ будет основан на актуальной документации и состоянии tg-agent.</p>
+      <h1>Что хотите сделать с проектом?</h1>
+      <p>Локальный режим умеет исследовать файлы, готовить diff и применять подтверждённые изменения.</p>
     </section>
 
     <section class="workspace" id="workspace">
@@ -41,11 +41,26 @@
         <button type="button" data-prompt="/help Как устроен проект?">Структура проекта</button>
         <button type="button" data-prompt="/help Какие MCP-инструменты использует проект?">MCP-инструменты</button>
         <button type="button" data-prompt="/help Где описаны внешние API?">Внешние API</button>
+        <button type="button" data-local-work data-prompt="/work Найди все места, где используется `ProjectClient`" hidden>Найти использования</button>
+        <button type="button" data-local-work data-prompt="/work Подготовь отчет об изменениях" hidden>Подготовить diff</button>
       </div>
 
       <article id="answer" class="answer-card" aria-live="polite">
         <p class="empty-state">Введите <code>/help</code> и вопрос или выберите пример выше.</p>
       </article>
+
+      <section id="workPlan" class="work-plan" aria-live="polite" hidden>
+        <div class="section-title">
+          <div><h2>План файловой операции</h2><span id="workSummary"></span></div>
+        </div>
+        <div class="work-meta"><b>Инструменты</b><span id="workTools"></span></div>
+        <div class="work-meta"><b>Прочитанные файлы</b><span id="workFiles"></span></div>
+        <pre id="workDiff" class="work-diff"></pre>
+        <div class="work-actions">
+          <button type="button" id="applyWork">Применить изменения</button>
+          <button type="button" id="cancelWork">Отмена</button>
+        </div>
+      </section>
 
       <section class="reviews" aria-live="polite">
         <div class="section-title">

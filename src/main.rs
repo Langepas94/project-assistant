@@ -6,6 +6,7 @@ mod rag;
 mod support;
 mod web_help;
 mod web_support;
+mod work;
 
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
@@ -185,81 +186,18 @@ async fn handle(
     )
 }
 
-enum WorkGoal {
-    FindUsages(String),
-    ChangeReport,
-}
-
-fn parse_work_goal(goal: &str) -> Result<WorkGoal> {
-    let lower = goal.to_lowercase();
-    if lower.contains("changelog")
-        || lower.contains("change report")
-        || lower.contains("отчет об изменен")
-        || lower.contains("отчёт об изменен")
-        || lower.contains("список изменен")
-        || lower.contains("подготовь diff")
-    {
-        return Ok(WorkGoal::ChangeReport);
-    }
-    if lower.contains("использ") || lower.contains("usage") || lower.contains("uses") {
-        let query = extract_search_query(goal)
-            .context("name the component or API whose usages should be found")?;
-        return Ok(WorkGoal::FindUsages(query));
-    }
-    anyhow::bail!(
-        "unsupported goal; try `/work Найди все использования ProjectClient` or `/work Подготовь отчет об изменениях`"
-    )
-}
-
-fn extract_search_query(goal: &str) -> Option<String> {
-    for delimiter in ['`', '"', '\''] {
-        let mut parts = goal.split(delimiter);
-        let _ = parts.next();
-        if let Some(value) = parts
-            .next()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            return Some(value.to_string());
-        }
-    }
-    goal.split_whitespace()
-        .next_back()
-        .map(|value| {
-            value.trim_matches(|character: char| !character.is_alphanumeric() && character != '_')
-        })
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-}
-
 async fn handle_work(mcp: &project_mcp::ProjectClient, goal: &str) -> Result<()> {
     if goal.is_empty() {
         println!("Usage: /work <file-oriented goal>");
         return Ok(());
     }
-    match parse_work_goal(goal)? {
-        WorkGoal::FindUsages(query) => {
-            let mut arguments = Map::new();
-            arguments.insert("query".to_string(), Value::String(query.clone()));
-            let result = mcp.call_with_arguments("search_files", arguments).await?;
-            println!("Usages of {query}:\n{result}");
+    match work::prepare(mcp, goal).await? {
+        work::PreparedWork::Search(result) => {
+            println!("{}", serde_json::to_string_pretty(&result)?);
         }
-        WorkGoal::ChangeReport => {
-            let branch = mcp.call("git_branch").await?;
-            let files = mcp.call("list_files").await?;
-            let status = mcp.call("git_status").await?;
-            let diff = mcp.call("git_diff").await?;
-            let readme = read_optional_file(mcp, "README.md").await;
-            let report = render_change_report(&branch, &files, &readme, &status, &diff);
-            let mut arguments = Map::new();
-            arguments.insert(
-                "path".to_string(),
-                Value::String(".assistant/change-report.md".to_string()),
-            );
-            arguments.insert("content".to_string(), Value::String(report));
-            arguments.insert("authorized".to_string(), Value::Bool(true));
-            let result = mcp.call_with_arguments("write_file", arguments).await?;
-            println!("Change report result:\n{result}");
+        work::PreparedWork::ChangePlan(plan) => {
+            let result = work::apply(mcp, &plan).await?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
         }
     }
     Ok(())
@@ -271,51 +209,6 @@ async fn read_optional_file(mcp: &project_mcp::ProjectClient, path: &str) -> Str
     mcp.call_with_arguments("read_file", arguments)
         .await
         .unwrap_or_default()
-}
-
-fn render_change_report(
-    branch: &str,
-    files: &str,
-    readme: &str,
-    status: &str,
-    diff: &str,
-) -> String {
-    let tracked_files = files.lines().filter(|line| !line.trim().is_empty()).count();
-    let title = readme
-        .lines()
-        .find_map(|line| line.strip_prefix("# "))
-        .unwrap_or("Unknown project");
-    let mut changed_files = diff
-        .lines()
-        .filter_map(|line| line.strip_prefix("diff --git a/"))
-        .filter_map(|line| line.split_once(" b/").map(|(path, _)| path))
-        .collect::<Vec<_>>();
-    changed_files.extend(status.lines().filter_map(status_path));
-    changed_files.sort_unstable();
-    changed_files.dedup();
-    let changed = if changed_files.is_empty() {
-        "- No tracked changes".to_string()
-    } else {
-        changed_files
-            .iter()
-            .map(|path| format!("- `{path}`"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    format!(
-        "# Project change report\n\nGenerated deterministically from project files and MCP git context.\n\n- Project: {title}\n- Branch: `{branch}`\n- Tracked files inspected: {tracked_files}\n\n## Changed files\n\n{changed}\n\n## Git status\n\n```text\n{status}\n```\n\n## Diff\n\n```diff\n{diff}\n```\n"
-    )
-}
-
-fn status_path(line: &str) -> Option<&str> {
-    let offset = match line.as_bytes() {
-        [first, b' ', ..] if *first != b' ' => 2,
-        [_, _, b' ', ..] => 3,
-        _ => return None,
-    };
-    line.get(offset..)
-        .map(str::trim)
-        .filter(|path| !path.is_empty())
 }
 
 async fn handle_help(
@@ -543,37 +436,5 @@ mod tests {
             parsed.command.as_deref(),
             Some("/support TICKET-1001 Почему не работает авторизация?")
         );
-    }
-
-    #[test]
-    fn parses_usage_and_report_goals() {
-        let WorkGoal::FindUsages(query) =
-            parse_work_goal("Найди все места, где используется `ProjectClient`").unwrap()
-        else {
-            panic!("expected usage goal");
-        };
-        assert_eq!(query, "ProjectClient");
-        assert!(matches!(
-            parse_work_goal("Подготовь отчет об изменениях").unwrap(),
-            WorkGoal::ChangeReport
-        ));
-    }
-
-    #[test]
-    fn renders_deterministic_change_report() {
-        let report = render_change_report(
-            "feature/files",
-            "README.md\nsrc/main.rs\nsrc/project_mcp.rs\n",
-            "# Assistant\n",
-            " M src/main.rs\n?? src/file_ops.rs",
-            "diff --git a/src/main.rs b/src/main.rs\n+line",
-        );
-
-        assert!(report.contains("Project: Assistant"));
-        assert!(report.contains("Tracked files inspected: 3"));
-        assert!(report.contains("`src/main.rs`"));
-        assert!(report.contains("`src/file_ops.rs`"));
-        assert_eq!(status_path("M Cargo.lock"), Some("Cargo.lock"));
-        assert_eq!(status_path(" M Cargo.toml"), Some("Cargo.toml"));
     }
 }

@@ -56,6 +56,13 @@ struct WriteRequest {
     path: String,
     content: String,
     authorized: bool,
+    expected_hash: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct PreviewWriteRequest {
+    path: String,
+    content: String,
 }
 
 impl ProjectServer {
@@ -175,6 +182,16 @@ impl ProjectServer {
         serde_json::to_string_pretty(&matches).map_err(|error| error.to_string())
     }
 
+    #[tool(description = "Preview a bounded project file write without changing the file")]
+    fn preview_write(
+        &self,
+        Parameters(PreviewWriteRequest { path, content }): Parameters<PreviewWriteRequest>,
+    ) -> Result<String, String> {
+        let result = file_ops::preview_write(&self.root, &path, &content)
+            .map_err(|error| error.to_string())?;
+        serde_json::to_string_pretty(&result).map_err(|error| error.to_string())
+    }
+
     #[tool(
         description = "Create or replace a file inside the project root after explicit task authorization"
     )]
@@ -184,10 +201,17 @@ impl ProjectServer {
             path,
             content,
             authorized,
+            expected_hash,
         }): Parameters<WriteRequest>,
     ) -> Result<String, String> {
-        let result = file_ops::write_file(&self.root, &path, &content, authorized)
-            .map_err(|error| error.to_string())?;
+        let result = file_ops::write_file_checked(
+            &self.root,
+            &path,
+            &content,
+            authorized,
+            expected_hash.as_deref(),
+        )
+        .map_err(|error| error.to_string())?;
         serde_json::to_string_pretty(&result).map_err(|error| error.to_string())
     }
 
