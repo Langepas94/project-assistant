@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  models: read
   pull-requests: write
   issues: write
 
@@ -51,9 +52,9 @@ jobs:
         run: cargo build --release
       - name: Generate review
         env:
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
-          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY || github.token }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL || 'https://models.github.ai/inference' }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL || 'openai/gpt-4.1-mini' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REVIEW_REPOSITORY: ${{ github.repository }}
           PULL_NUMBER: ${{ steps.pull.outputs.number }}

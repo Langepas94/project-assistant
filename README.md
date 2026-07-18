@@ -84,10 +84,11 @@ publishes one updated Markdown comment with these sections:
 - Architecture issues
 - Recommendations
 
-Configure repository Actions secrets `LLM_API_KEY`, `LLM_BASE_URL` and
-`LLM_MODEL` before opening the demonstration PR. The workflow must first be
-present on the repository's default branch. A repository owner, member or
-collaborator can request the same review again by posting `/ai-review` or
+By default the workflow uses GitHub Models with its scoped workflow token.
+Optional repository Actions secrets `LLM_API_KEY`, `LLM_BASE_URL` and
+`LLM_MODEL` switch it to another OpenAI-compatible provider. The workflow must
+first be present on the repository's default branch. A repository owner, member
+or collaborator can request the same review again by posting `/ai-review` or
 `/review` as a PR comment.
 
 The deployed developer interface reads the same marker-based bot comments from

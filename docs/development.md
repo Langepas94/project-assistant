@@ -59,11 +59,12 @@ cargo run --release -- --project . \
   "/review $(git rev-parse origin/main) $(git rev-parse HEAD)"
 ```
 
-For the GitHub demonstration, configure the same three values as Actions
-secrets, ensure the workflow is already on the default branch, and open any PR.
-The AI Review workflow updates one PR comment and uploads `ai-review.md` as a
-run artifact. Add `/ai-review` or `/review` as a PR comment from an owner,
-member or collaborator to rerun it manually.
+For the GitHub demonstration, ensure the workflow is already on the default
+branch and open any PR. GitHub Models is the default provider; configure the
+same three values as Actions secrets only to use another OpenAI-compatible
+provider. The AI Review workflow updates one PR comment and uploads
+`ai-review.md` as a run artifact. Add `/ai-review` or `/review` as a PR comment
+from an owner, member or collaborator to rerun it manually.
 
 The developer web configured for the same repository loads that exact bot
 comment through `/api/reviews`. Use the interface's refresh button to verify
