@@ -143,7 +143,7 @@ impl GitHubDocs {
     pub async fn reviews(&self, limit: usize) -> Result<Vec<PullRequestReview>> {
         let limit = limit.min(MAX_PULL_REQUESTS);
         let url = format!(
-            "https://api.github.com/repos/{}/pulls?state=open&sort=updated&direction=desc&per_page={limit}",
+            "https://api.github.com/repos/{}/pulls?state=all&sort=updated&direction=desc&per_page={limit}",
             self.repository
         );
         let pulls: Vec<PullRequestResponse> = self
