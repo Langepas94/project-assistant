@@ -138,7 +138,7 @@ async function loadReviews() {
 
 function renderReviews(items) {
   if (!items.length) {
-    reviews.innerHTML = '<p class="empty-state">Для открытых PR пока нет AI-review. Создайте PR или напишите в нём <code>/ai-review</code>.</p>';
+    reviews.innerHTML = '<p class="empty-state">Для последних PR пока нет AI-review. Создайте PR или напишите в нём <code>/ai-review</code>.</p>';
     return;
   }
   reviews.innerHTML = items.map(item => `<article class="review-card"><div class="review-head"><div><span>PR #${item.number}</span><h3>${escapeHtml(item.title)}</h3></div><a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Открыть в GitHub</a></div><div class="review-meta"><span>commit ${escapeHtml(item.head_sha.slice(0, 12))}</span><span>${escapeHtml(new Date(item.updated_at).toLocaleString('ru-RU'))}</span></div><pre>${escapeHtml(item.review)}</pre></article>`).join('');

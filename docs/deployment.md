@@ -40,7 +40,7 @@ contains neither a working endpoint nor a credential.
 
 `/health` is available for service checks. Public `/api/help` and
 `/api/reviews` access is bounded by an in-memory hourly request limit. The
-review endpoint returns marker-based bot comments for open PRs in the configured
+review endpoint returns marker-based bot comments for recent PRs in the configured
 GitHub repository. A domain and TLS reverse proxy can replace the direct VPS
 port without changing the application command contract.
 
