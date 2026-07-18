@@ -64,6 +64,14 @@ For MCP or orchestration changes, also run the one-shot smoke scenario:
 cargo run --release -- --project ../tg-agent "/help Как устроен проект?"
 ```
 
+## Production SSH
+
+- Host: `root@5.129.234.9`.
+- Identity file: `/Users/a.tyurmorezov/Documents/ai/.ssh/timeweb_tg_agent_ed25519`.
+- Always pass `-i` with that exact identity and `-o IdentitiesOnly=yes`.
+- The key is intentionally stored in the shared `Documents/ai/.ssh` directory,
+  not in `~/.ssh`.
+
 ## Definition of Done
 
 - The requested behavior works through the public CLI.
