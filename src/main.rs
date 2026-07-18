@@ -54,7 +54,7 @@ async fn main() -> Result<()> {
     }
 
     println!("Project assistant: {}", options.root.display());
-    println!("Use /help <question>, /support <ticket-id> <question>, /work <goal>, or /exit");
+    println!("Use /help <question>, /support <ticket-id> <question>, /work <goal>, /review <base> <head>, /review-github <owner/repo> <pr>, or /exit");
     loop {
         print!("> ");
         std::io::stdout().flush()?;
@@ -174,8 +174,14 @@ async fn handle(
     if input == "/work" || input.starts_with("/work ") {
         return handle_work(mcp, input.trim_start_matches("/work").trim()).await;
     }
+    if input == "/review" || input.starts_with("/review ") {
+        return handle_review(root, mcp, input.trim_start_matches("/review").trim()).await;
+    }
+    if input == "/review-github" || input.starts_with("/review-github ") {
+        return handle_github_review(input.trim_start_matches("/review-github").trim()).await;
+    }
     anyhow::bail!(
-        "unknown command; use /help <question>, /support <ticket-id> <question>, or /work <goal>"
+        "unknown command; use /help <question>, /support <ticket-id> <question>, /work <goal>, /review <base> <head>, or /review-github <owner/repo> <pr>"
     )
 }
 
@@ -330,6 +336,96 @@ async fn handle_help(
             "Current branch: {branch}\n\nRelevant documentation:\n{context}\n\nSet LLM_API_KEY or OPENAI_API_KEY for a synthesized answer."
         ),
     };
+    println!("{answer}");
+    Ok(())
+}
+
+async fn handle_review(
+    root: &std::path::Path,
+    mcp: &project_mcp::ProjectClient,
+    arguments: &str,
+) -> Result<()> {
+    let revisions = arguments.split_whitespace().collect::<Vec<_>>();
+    let [base, head] = revisions.as_slice() else {
+        println!("Usage: /review <base-revision> <head-revision>");
+        return Ok(());
+    };
+    let mut tool_arguments = Map::new();
+    tool_arguments.insert("base".to_string(), Value::String((*base).to_string()));
+    tool_arguments.insert("head".to_string(), Value::String((*head).to_string()));
+    let changed_files = mcp
+        .call_with_arguments("git_changed_files", tool_arguments.clone())
+        .await?;
+    let diff = mcp
+        .call_with_arguments("git_pr_diff", tool_arguments)
+        .await?;
+    if changed_files.trim().is_empty() || diff.trim().is_empty() {
+        println!("No changes found between {base} and {head}.");
+        return Ok(());
+    }
+    let retrieval_query = format!(
+        "code review architecture safety errors tests {} {}",
+        changed_files,
+        diff.chars().take(12_000).collect::<String>()
+    );
+    let documentation = rag::render(&rag::retrieve(root, &retrieval_query, 5)?);
+    let mut code_documents = Vec::new();
+    for path in changed_files
+        .lines()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .take(12)
+    {
+        let content = read_optional_file(mcp, path).await;
+        if !content.is_empty() {
+            code_documents.push((path.to_string(), content));
+        }
+    }
+    let code_context = rag::render(&rag::retrieve_documents(
+        code_documents,
+        &retrieval_query,
+        6,
+    ));
+    let llm = llm::Llm::from_env()
+        .context("PR review requires LLM_API_KEY or OPENAI_API_KEY, LLM_BASE_URL and LLM_MODEL")?;
+    let answer = llm
+        .review_answer(
+            base,
+            head,
+            &changed_files,
+            &diff,
+            &documentation,
+            &code_context,
+        )
+        .await?;
+    println!("{answer}");
+    Ok(())
+}
+
+async fn handle_github_review(arguments: &str) -> Result<()> {
+    let values = arguments.split_whitespace().collect::<Vec<_>>();
+    let [repository, number] = values.as_slice() else {
+        println!("Usage: /review-github <owner/repository> <pull-request-number>");
+        return Ok(());
+    };
+    let number = number
+        .parse::<u64>()
+        .context("pull request number must be a positive integer")?;
+    let source = github_docs::GitHubDocs::new((*repository).to_string(), "main".to_string())?;
+    let evidence = source.pull_request_evidence(number).await?;
+    let llm = llm::Llm::from_env().context(
+        "GitHub PR review requires LLM_API_KEY or OPENAI_API_KEY, LLM_BASE_URL and LLM_MODEL",
+    )?;
+    let answer = llm
+        .review_answer(
+            &evidence.base,
+            &evidence.head,
+            &evidence.changed_files,
+            &evidence.diff,
+            &evidence.documentation,
+            &evidence.code_context,
+        )
+        .await?;
     println!("{answer}");
     Ok(())
 }

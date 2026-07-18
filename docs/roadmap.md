@@ -32,11 +32,18 @@ Status: implemented MVP.
 
 ## Phase 4: Engineering Pipelines
 
-- Pull-request review trigger.
-- Diff plus RAG input assembly.
-- Evidence-backed review output.
-- Human approval before posting comments or changing checks.
-- Failure notification and manual recovery path.
+Status: implemented MVP.
+
+- Automatic pull-request review trigger, including draft and fork PRs.
+- Authorized `/ai-review` and `/review` PR comment triggers.
+- Validated base/head diff and changed-file retrieval through MCP.
+- RAG input from README/docs and changed code.
+- Evidence-backed review output with three required sections.
+- Marker-based PR comment update and downloadable review artifact.
+- Deployed assistant view backed by the same GitHub PR comment.
+- Repository configuration acts as approval for the dedicated PR comment.
+
+Failure notifications and check-run annotations remain future work.
 
 ## Phase 5: Evaluation and Operations
 

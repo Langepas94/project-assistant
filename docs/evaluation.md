@@ -13,6 +13,8 @@
 - Cross-file search ordering, paths, line numbers and result bounds.
 - Idempotent report writes and returned diffs.
 - Rejection of unauthorized writes and paths outside the project root.
+- Git revision validation, changed-file listing and base-to-head PR diff.
+- Retrieval relevance across changed-code documents.
 
 ## Golden Scenarios
 
@@ -29,6 +31,10 @@ Initial scenarios:
    with `TICKET-1001` diagnostics and does not include another user.
 6. «Найди все места, где используется ProjectClient» returns cross-file MCP matches.
 7. «Подготовь отчет об изменениях» writes a deterministic report and is idempotent.
+8. A seeded PR produces potential bugs, architecture issues and recommendations
+   in one updated PR comment.
+9. `/ai-review` reruns the pipeline without creating a duplicate comment.
+10. The deployed review API returns the same marker-based GitHub comment.
 
 ## Metrics
 

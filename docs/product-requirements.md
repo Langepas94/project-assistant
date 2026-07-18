@@ -42,6 +42,13 @@ return a concrete answer with sources, and avoid unsupported claims.
 17. Generate a reproducible change report from README, tracked files and diff.
 18. Save generated output inside the project and return a diff of the write.
 19. Reject file traversal, symbolic-link traversal and unauthorized writes.
+20. Run an AI review workflow automatically for every new or updated pull request.
+21. Retrieve PR changed files and diff from validated base and head revisions.
+22. Combine relevant README/docs and changed-code chunks in the review prompt.
+23. Return potential bugs, architecture issues and recommendations.
+24. Update one identifiable PR comment and retain the review as an artifact.
+25. Rerun review after an authorized `/ai-review` or `/review` PR comment.
+26. Display the same GitHub bot comment in the deployed developer assistant.
 
 ## Production Direction
 
@@ -59,7 +66,7 @@ and a human escalation path.
 - Arbitrary source-code edits selected by model output.
 - Running arbitrary shell commands requested by the model.
 - Committing, pushing, merging or deploying.
-- Automatically posting review comments.
+- Posting external messages outside the explicitly configured PR review workflow.
 - Claiming production readiness before evaluation baselines exist.
 
 ## Acceptance Scenario

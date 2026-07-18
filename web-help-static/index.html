@@ -47,6 +47,14 @@
         <p class="empty-state">Введите <code>/help</code> и вопрос или выберите пример выше.</p>
       </article>
 
+      <section class="reviews" aria-live="polite">
+        <div class="section-title">
+          <div><h2>AI-review pull requests</h2><span>Тот же результат, который опубликован в GitHub PR</span></div>
+          <button type="button" id="refreshReviews">Обновить</button>
+        </div>
+        <div id="reviews" class="review-list"><p class="empty-state">Загружаю открытые PR…</p></div>
+      </section>
+
       <section id="evidence" class="evidence" hidden>
         <div class="section-title"><h2>Источники</h2><span id="sourceCount"></span></div>
         <div id="sources" class="source-list"></div>
