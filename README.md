@@ -19,8 +19,8 @@ hardening, automated pipelines and production metrics remain future work.
 
 ```bash
 export LLM_API_KEY=...
-export LLM_BASE_URL=https://api.openai.com/v1
-export LLM_MODEL=gpt-4.1-mini
+export LLM_BASE_URL=<OPENAI_COMPATIBLE_ENDPOINT>
+export LLM_MODEL=<MODEL_ID>
 
 cargo run --release -- --project ../tg-agent
 ```
@@ -71,12 +71,44 @@ cargo run --release -- --project ../tg-agent "/help Как устроен про
 Without an LLM key, the command still verifies MCP and prints the current
 branch with the retrieved source chunks.
 
+## Developer assistant web
+
+The deployed developer interface accepts `/help <question>`, retrieves the
+latest `README` and `docs/` evidence from GitHub, obtains live git context from
+the target project through MCP and asks DeepSeek V4 Flash to produce a sourced
+answer.
+
+```bash
+export DEEPSEEK_API_KEY=...
+export LLM_BASE_URL=<OPENAI_COMPATIBLE_ENDPOINT>
+export LLM_MODEL=deepseek-v4-flash
+
+cargo run --release -- \
+  --project ../tg-agent \
+  --github-repo Langepas94/tg-agent \
+  --github-ref main \
+  --assistant-web 127.0.0.1:8082
+```
+
+The API key, endpoint and model are mandatory runtime configuration. The
+repository and compiled binary contain no working LLM endpoint or credential.
+
+For every `/help` request the assistant checks the current GitHub commit for
+the configured reference. Documentation chunks are reused only while that
+commit SHA remains unchanged. The MCP process remains connected to the live
+project path supplied through `--project`, so the documentation revision and
+the deployed git branch are reported as separate evidence.
+
 ## RAG sources
 
 - `README`, `README.md`, or `readme.md` in the target project root
 - Recursive `.md`, `.txt`, `.json`, `.yaml`, and `.yml` files under `docs/`
 
 Documents are split into overlapping chunks and ranked locally for each query.
+Assistant web mode obtains the same source set from the configured GitHub
+repository: the root README plus recursive `.md`, `.txt`, `.json`, `.yaml` and
+`.yml` files under `docs/`. This includes OpenAPI descriptions and data schemas
+stored under `docs/`.
 For `/support`, ticket fields are included in the retrieval query so FAQ and
 documentation ranking reflects the actual failure. Matching `docs/user/`
 chunks are returned first; technical sources fill only the remaining result

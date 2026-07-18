@@ -1,8 +1,10 @@
 mod file_ops;
+mod github_docs;
 mod llm;
 mod project_mcp;
 mod rag;
 mod support;
+mod web_help;
 mod web_support;
 
 use anyhow::{Context, Result};
@@ -13,6 +15,9 @@ struct CliOptions {
     root: PathBuf,
     support_data: Option<PathBuf>,
     web_bind: Option<String>,
+    assistant_web_bind: Option<String>,
+    github_repository: Option<String>,
+    github_reference: String,
     command: Option<String>,
 }
 
@@ -29,6 +34,12 @@ async fn main() -> Result<()> {
     }
 
     let options = parse_arguments(&arguments)?;
+    if let Some(bind) = options.assistant_web_bind {
+        let repository = options
+            .github_repository
+            .context("--assistant-web requires --github-repo <owner/name>")?;
+        return web_help::serve(options.root, repository, options.github_reference, &bind).await;
+    }
     if let Some(bind) = options.web_bind {
         let support_data = options
             .support_data
@@ -66,6 +77,9 @@ fn parse_arguments(arguments: &[String]) -> Result<CliOptions> {
     let mut root = std::env::current_dir()?;
     let mut support_data = None;
     let mut web_bind = None;
+    let mut assistant_web_bind = None;
+    let mut github_repository = None;
+    let mut github_reference = "main".to_string();
     let mut command = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
@@ -91,6 +105,28 @@ fn parse_arguments(arguments: &[String]) -> Result<CliOptions> {
                     .context("--web requires a bind address")?,
             );
             index += 2;
+        } else if arguments[index] == "--assistant-web" {
+            assistant_web_bind = Some(
+                arguments
+                    .get(index + 1)
+                    .cloned()
+                    .context("--assistant-web requires a bind address")?,
+            );
+            index += 2;
+        } else if arguments[index] == "--github-repo" {
+            github_repository = Some(
+                arguments
+                    .get(index + 1)
+                    .cloned()
+                    .context("--github-repo requires owner/name")?,
+            );
+            index += 2;
+        } else if arguments[index] == "--github-ref" {
+            github_reference = arguments
+                .get(index + 1)
+                .cloned()
+                .context("--github-ref requires a branch or tag")?;
+            index += 2;
         } else {
             command.push(arguments[index].clone());
             index += 1;
@@ -109,6 +145,9 @@ fn parse_arguments(arguments: &[String]) -> Result<CliOptions> {
         root,
         support_data,
         web_bind,
+        assistant_web_bind,
+        github_repository,
+        github_reference,
         command: (!command.is_empty()).then(|| command.join(" ")),
     })
 }
@@ -357,6 +396,34 @@ mod tests {
         assert_eq!(parsed.command.as_deref(), Some("/help structure"));
         assert!(parsed.support_data.is_none());
         assert!(parsed.web_bind.is_none());
+        assert!(parsed.assistant_web_bind.is_none());
+        assert!(parsed.github_repository.is_none());
+        assert_eq!(parsed.github_reference, "main");
+    }
+
+    #[test]
+    fn parses_assistant_web_and_github_source() {
+        let root = std::env::current_dir().unwrap();
+        let arguments = vec![
+            "--project".to_string(),
+            root.to_string_lossy().to_string(),
+            "--github-repo".to_string(),
+            "Langepas94/tg-agent".to_string(),
+            "--github-ref".to_string(),
+            "main".to_string(),
+            "--assistant-web".to_string(),
+            "127.0.0.1:8082".to_string(),
+        ];
+
+        let parsed = parse_arguments(&arguments).unwrap();
+
+        assert_eq!(parsed.root, root.canonicalize().unwrap());
+        assert_eq!(
+            parsed.github_repository.as_deref(),
+            Some("Langepas94/tg-agent")
+        );
+        assert_eq!(parsed.github_reference, "main");
+        assert_eq!(parsed.assistant_web_bind.as_deref(), Some("127.0.0.1:8082"));
     }
 
     #[test]

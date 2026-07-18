@@ -90,6 +90,27 @@ Documentation evidence and live project evidence remain distinct:
 
 Answers name sources and distinguish documented facts from current-state facts.
 
+## Deployed developer assistant
+
+The developer web interface keeps intended and live evidence independent:
+
+```text
+/help question
+   |--------------------------|
+   v                          v
+GitHub documentation      Project MCP over stdio
+README + docs             /opt/tg-agent
+current commit SHA        branch/files/status/diff
+   |--------------------------|
+               v
+     DeepSeek V4 Flash answer
+```
+
+Each request checks the configured GitHub reference. A parsed documentation
+cache is used only when the remote commit SHA is unchanged. The MCP server runs
+against the production project path and does not use the GitHub documentation
+cache as live repository state.
+
 ## Reliability
 
 Network, MCP and subprocess operations require timeouts. Retry is limited to

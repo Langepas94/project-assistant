@@ -13,27 +13,22 @@ pub struct Llm {
 
 impl Llm {
     pub fn from_env() -> Option<Self> {
-        let (api_key, deepseek) = std::env::var("LLM_API_KEY")
+        let api_key = std::env::var("LLM_API_KEY")
             .or_else(|_| std::env::var("OPENAI_API_KEY"))
-            .map(|key| (key, false))
-            .or_else(|_| std::env::var("DEEPSEEK_API_KEY").map(|key| (key, true)))
+            .or_else(|_| std::env::var("DEEPSEEK_API_KEY"))
             .ok()?;
+        let base_url = std::env::var("LLM_BASE_URL").ok()?;
+        let model = std::env::var("LLM_MODEL").ok()?;
+        if [api_key.as_str(), base_url.as_str(), model.as_str()]
+            .iter()
+            .any(|value| value.trim().is_empty())
+        {
+            return None;
+        }
         Some(Self {
             api_key,
-            base_url: std::env::var("LLM_BASE_URL").unwrap_or_else(|_| {
-                if deepseek {
-                    "https://api.deepseek.com".to_string()
-                } else {
-                    "https://api.openai.com/v1".to_string()
-                }
-            }),
-            model: std::env::var("LLM_MODEL").unwrap_or_else(|_| {
-                if deepseek {
-                    "deepseek-chat".to_string()
-                } else {
-                    "gpt-4.1-mini".to_string()
-                }
-            }),
+            base_url,
+            model,
             client: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(REQUEST_TIMEOUT)

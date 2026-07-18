@@ -1,0 +1,22 @@
+[Unit]
+Description=Project Assistant for tg-agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/project-assistant
+EnvironmentFile=/opt/tg-agent/.env
+EnvironmentFile=/etc/project-assistant-runtime.env
+ExecStart=/usr/local/bin/project-assistant --project /opt/tg-agent --github-repo Langepas94/tg-agent --github-ref main --assistant-web 0.0.0.0:8083
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/tg-agent
+
+[Install]
+WantedBy=multi-user.target

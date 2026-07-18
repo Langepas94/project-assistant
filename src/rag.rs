@@ -16,7 +16,7 @@ pub struct Chunk {
 }
 
 pub fn retrieve(root: &Path, query: &str, limit: usize) -> Result<Vec<Chunk>> {
-    Ok(rank(load(root)?, query, limit))
+    Ok(rank_chunks(load(root)?, query, limit))
 }
 
 pub fn retrieve_support(root: &Path, query: &str, limit: usize) -> Result<Vec<Chunk>> {
@@ -24,14 +24,14 @@ pub fn retrieve_support(root: &Path, query: &str, limit: usize) -> Result<Vec<Ch
     let (user_docs, secondary_docs): (Vec<_>, Vec<_>) = chunks
         .into_iter()
         .partition(|chunk| chunk.source.starts_with("docs/user/"));
-    let mut result = rank(user_docs, query, limit);
+    let mut result = rank_chunks(user_docs, query, limit);
     if result.len() < limit {
-        result.extend(rank(secondary_docs, query, limit - result.len()));
+        result.extend(rank_chunks(secondary_docs, query, limit - result.len()));
     }
     Ok(result)
 }
 
-fn rank(chunks: Vec<Chunk>, query: &str, limit: usize) -> Vec<Chunk> {
+pub(crate) fn rank_chunks(chunks: Vec<Chunk>, query: &str, limit: usize) -> Vec<Chunk> {
     let query_terms = expanded_query_terms(query);
     let document_frequency = document_frequency(&chunks);
     let count = chunks.len().max(1) as f64;
@@ -59,6 +59,13 @@ fn rank(chunks: Vec<Chunk>, query: &str, limit: usize) -> Vec<Chunk> {
         .filter(|(score, _, _)| *score > 0.0)
         .take(limit)
         .map(|(_, _, chunk)| chunk)
+        .collect()
+}
+
+pub(crate) fn chunks_from_documents(documents: Vec<(String, String)>) -> Vec<Chunk> {
+    documents
+        .into_iter()
+        .flat_map(|(source, text)| split(&source, &text))
         .collect()
 }
 

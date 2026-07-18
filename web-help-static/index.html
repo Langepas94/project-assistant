@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Project Assistant</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand"><strong>Project Assistant</strong><span>tg-agent</span></div>
+      <span class="connection"><i></i>GitHub RAG + MCP</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">Developer assistant</p>
+      <h1>Что хотите узнать о проекте?</h1>
+      <p>Ответ будет основан на актуальной документации и состоянии tg-agent.</p>
+    </section>
+
+    <section class="workspace" id="workspace">
+      <div class="project-status" aria-label="Контекст проекта">
+        <span><b>Проект</b> tg-agent</span>
+        <span><b>Ветка MCP</b> <i id="branch">после запроса</i></span>
+        <span><b>Документация</b> <i id="commit">актуальная GitHub main</i></span>
+      </div>
+
+      <form id="question" class="composer">
+        <label class="sr-only" for="command">Команда ассистента</label>
+        <div class="command-field">
+          <input id="command" autocomplete="off" spellcheck="false" placeholder="Введите /, чтобы выбрать команду">
+          <div class="command-menu" id="commandMenu" role="listbox" aria-label="Доступные команды" hidden></div>
+        </div>
+        <button type="submit">Отправить</button>
+      </form>
+
+      <div class="examples" aria-label="Примеры вопросов">
+        <button type="button" data-prompt="/help Как устроен проект?">Структура проекта</button>
+        <button type="button" data-prompt="/help Какие MCP-инструменты использует проект?">MCP-инструменты</button>
+        <button type="button" data-prompt="/help Где описаны внешние API?">Внешние API</button>
+      </div>
+
+      <article id="answer" class="answer-card" aria-live="polite">
+        <p class="empty-state">Введите <code>/help</code> и вопрос или выберите пример выше.</p>
+      </article>
+
+      <section id="evidence" class="evidence" hidden>
+        <div class="section-title"><h2>Источники</h2><span id="sourceCount"></span></div>
+        <div id="sources" class="source-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

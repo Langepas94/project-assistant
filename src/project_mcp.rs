@@ -71,6 +71,9 @@ impl ProjectServer {
         match Command::new("git")
             .args(args)
             .current_dir(&self.root)
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "safe.directory")
+            .env("GIT_CONFIG_VALUE_0", &self.root)
             .output()
         {
             Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
