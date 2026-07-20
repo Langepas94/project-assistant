@@ -37,21 +37,24 @@ pub fn allows(question: &str) -> bool {
     .any(|marker| value.contains(marker))
 }
 
-pub fn safe_context(context: &SupportContext) -> Value {
-    serde_json::json!({
-        "ticket": {
-            "status": context.ticket.status,
-            "subject": context.ticket.subject,
-            "description": context.ticket.description,
-            "channel": context.ticket.channel,
-            "metadata": safe_value(&context.ticket.metadata, 0)
-        },
+pub fn safe_context(context: &SupportContext, include_ticket: bool) -> Value {
+    let mut result = serde_json::json!({
         "user": {
             "locale": context.user.locale,
             "segment": context.user.segment,
             "attributes": safe_value(&context.user.attributes, 0)
         }
-    })
+    });
+    if include_ticket {
+        result["ticket"] = serde_json::json!({
+            "status": context.ticket.status,
+            "subject": context.ticket.subject,
+            "description": context.ticket.description,
+            "channel": context.ticket.channel,
+            "metadata": safe_value(&context.ticket.metadata, 0)
+        });
+    }
+    result
 }
 
 pub fn safe_answer(answer: &str) -> String {
@@ -148,9 +151,13 @@ mod tests {
             },
         };
 
-        let output = safe_context(&context).to_string();
+        let output = safe_context(&context, true).to_string();
         assert!(output.contains("AUTH-1"));
         assert!(!output.contains("api_key"));
         assert!(!output.contains("secret"));
+
+        let unrelated = safe_context(&context, false).to_string();
+        assert!(!unrelated.contains("AUTH-1"));
+        assert!(!unrelated.contains("Ошибка"));
     }
 }

@@ -128,6 +128,7 @@ fn split(_source: &str, text: &str) -> Vec<Chunk> {
 
 fn terms(text: &str) -> Vec<String> {
     text.to_lowercase()
+        .replace('ё', "е")
         .split(|value: char| !value.is_alphanumeric() && value != '_' && value != '-')
         .filter(|value| value.chars().count() >= 2)
         .map(str::to_string)
@@ -172,5 +173,15 @@ mod tests {
         let result = knowledge.retrieve("Не работает авторизация и код", 1);
         assert!(result.contains("одноразовый код"));
         assert!(!result.contains("Маршрут"));
+    }
+
+    #[test]
+    fn retrieves_flight_product_scope() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("knowledge");
+        let knowledge = Knowledge::load(&root).unwrap();
+        let result =
+            knowledge.retrieve("У меня не получается запланировать поездку на самолете", 2);
+        assert!(result.contains("не ищет авиарейсы"));
+        assert!(!result.contains("старого сообщения"));
     }
 }

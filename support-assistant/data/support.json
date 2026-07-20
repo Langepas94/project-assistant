@@ -20,6 +20,8 @@
       "description": "Пользователь трижды ввёл код из старого сообщения",
       "channel": "telegram",
       "metadata": {
+        "topic": "authentication",
+        "keywords": ["авторизация", "вход", "войти", "код"],
         "error_code": "AUTH_CODE_EXPIRED",
         "attempts": 3
       }
