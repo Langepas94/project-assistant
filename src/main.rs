@@ -1,3 +1,4 @@
+mod desktop;
 mod file_ops;
 mod github_docs;
 mod llm;
@@ -25,6 +26,9 @@ struct CliOptions {
 #[tokio::main]
 async fn main() -> Result<()> {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    if arguments.first().map(String::as_str) == Some("--desktop") {
+        return desktop::run().await;
+    }
     if arguments.first().map(String::as_str) == Some("--mcp-server") {
         let root = arguments
             .get(1)

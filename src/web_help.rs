@@ -34,7 +34,9 @@ const MAX_PENDING_APPROVALS: usize = 32;
 
 #[derive(Clone)]
 struct AppState {
-    docs: GitHubDocs,
+    root: PathBuf,
+    project: String,
+    docs: Option<GitHubDocs>,
     mcp: Arc<ProjectClient>,
     limiter: Arc<RateLimiter>,
     concurrency: Arc<Semaphore>,
@@ -78,6 +80,8 @@ struct ApplyWorkRequest {
 #[derive(Serialize)]
 struct CapabilitiesResponse {
     local_work: bool,
+    project: String,
+    github: bool,
 }
 
 #[derive(Serialize)]
@@ -105,10 +109,28 @@ pub async fn serve(root: PathBuf, repository: String, reference: String, bind: &
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("cannot bind assistant web server to {bind}"))?;
+    serve_listener(root, Some(repository), reference, listener).await
+}
+
+pub async fn serve_listener(
+    root: PathBuf,
+    repository: Option<String>,
+    reference: String,
+    listener: tokio::net::TcpListener,
+) -> Result<()> {
     let work_enabled = work_enabled_for_addr(listener.local_addr()?);
-    let docs = GitHubDocs::new(repository, reference)?;
-    let mcp = Arc::new(ProjectClient::connect(root, None).await?);
+    let docs = repository
+        .map(|repository| GitHubDocs::new(repository, reference))
+        .transpose()?;
+    let project = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("project")
+        .to_string();
+    let mcp = Arc::new(ProjectClient::connect(root.clone(), None).await?);
     let state = AppState {
+        root,
+        project,
         docs,
         mcp,
         limiter: Arc::new(RateLimiter {
@@ -160,6 +182,8 @@ async fn health() -> &'static str {
 async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
     Json(CapabilitiesResponse {
         local_work: state.work_enabled,
+        project: state.project,
+        github: state.docs.is_some(),
     })
 }
 
@@ -186,10 +210,14 @@ async fn reviews(State(state): State<AppState>) -> Result<Json<ReviewsResponse>,
     if !state.limiter.allow().await {
         return Err(WebError::too_many_requests("hourly request limit reached"));
     }
-    let reviews = tokio::time::timeout(ANSWER_TIMEOUT, state.docs.reviews(10))
-        .await
-        .map_err(|_| WebError::internal("GitHub review request timed out"))?
-        .map_err(WebError::internal)?;
+    let reviews = if let Some(docs) = &state.docs {
+        tokio::time::timeout(ANSWER_TIMEOUT, docs.reviews(10))
+            .await
+            .map_err(|_| WebError::internal("GitHub review request timed out"))?
+            .map_err(WebError::internal)?
+    } else {
+        Vec::new()
+    };
     Ok(Json(ReviewsResponse { reviews }))
 }
 
@@ -269,11 +297,16 @@ async fn cancel_work(
 }
 
 async fn answer(state: &AppState, question: &str) -> Result<HelpResponse, WebError> {
-    let (documentation_commit, sources) = state
-        .docs
-        .retrieve(question, 5)
-        .await
-        .map_err(WebError::internal)?;
+    let (documentation_commit, sources) = if let Some(docs) = &state.docs {
+        docs.retrieve(question, 5)
+            .await
+            .map_err(WebError::internal)?
+    } else {
+        (
+            "local files".to_string(),
+            rag::retrieve(&state.root, question, 5).map_err(WebError::internal)?,
+        )
+    };
     let branch = state
         .mcp
         .call("git_branch")

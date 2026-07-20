@@ -7,6 +7,10 @@ const sources = document.querySelector('#sources');
 const sourceCount = document.querySelector('#sourceCount');
 const branch = document.querySelector('#branch');
 const commit = document.querySelector('#commit');
+const projectName = document.querySelector('#projectName');
+const brandProject = document.querySelector('#brandProject');
+const connectionMode = document.querySelector('#connectionMode');
+const reviewsSection = document.querySelector('#reviewsSection');
 const reviews = document.querySelector('#reviews');
 const refreshReviews = document.querySelector('#refreshReviews');
 const workPlan = document.querySelector('#workPlan');
@@ -214,6 +218,10 @@ async function loadCapabilities() {
   try {
     const response = await fetch('/api/capabilities');
     const body = await response.json();
+    projectName.textContent = body.project;
+    brandProject.textContent = body.project;
+    connectionMode.textContent = body.github ? 'GitHub RAG + MCP' : 'Local files + MCP';
+    if (!body.github) reviewsSection.hidden = true;
     if (!body.local_work) return;
     commands.push({ name: '/work', description: 'Исследовать файлы, подготовить diff и применить подтверждённую запись', template: '/work ' });
     document.querySelectorAll('[data-local-work]').forEach(item => { item.hidden = false; });
@@ -261,5 +269,6 @@ function escapeHtml(value) {
 }
 
 command.focus();
-loadCapabilities();
-loadReviews();
+loadCapabilities().then(() => {
+  if (!reviewsSection.hidden) loadReviews();
+});

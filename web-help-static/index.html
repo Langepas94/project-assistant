@@ -9,8 +9,8 @@
 <body>
   <header class="app-header">
     <div class="header-inner">
-      <div class="brand"><strong>Project Assistant</strong><span>tg-agent</span></div>
-      <span class="connection"><i></i>GitHub RAG + MCP</span>
+      <div class="brand"><strong>Project Assistant</strong><span id="brandProject">локальный проект</span></div>
+      <span class="connection"><i></i><span id="connectionMode">Local files + MCP</span></span>
     </div>
   </header>
 
@@ -23,9 +23,9 @@
 
     <section class="workspace" id="workspace">
       <div class="project-status" aria-label="Контекст проекта">
-        <span><b>Проект</b> tg-agent</span>
+        <span><b>Проект</b> <i id="projectName">загрузка…</i></span>
         <span><b>Ветка MCP</b> <i id="branch">после запроса</i></span>
-        <span><b>Документация</b> <i id="commit">актуальная GitHub main</i></span>
+        <span><b>Документация</b> <i id="commit">локальные README и docs</i></span>
       </div>
 
       <form id="question" class="composer">
@@ -62,7 +62,7 @@
         </div>
       </section>
 
-      <section class="reviews" aria-live="polite">
+      <section class="reviews" id="reviewsSection" aria-live="polite">
         <div class="section-title">
           <div><h2>AI-review pull requests</h2><span>Тот же результат, который опубликован в GitHub PR</span></div>
           <button type="button" id="refreshReviews">Обновить</button>
