@@ -1,4 +1,5 @@
 /target
+**/target/
 .env
 *.log
 .DS_Store

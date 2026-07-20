@@ -1,0 +1,28 @@
+{
+  "users": [
+    {
+      "id": "USER-42",
+      "telegram_user_id": 201223976,
+      "locale": "ru-RU",
+      "segment": "standard",
+      "attributes": {
+        "platform": "telegram",
+        "timezone": "Europe/Moscow"
+      }
+    }
+  ],
+  "tickets": [
+    {
+      "id": "TICKET-1001",
+      "user_id": "USER-42",
+      "status": "open",
+      "subject": "Не получается войти",
+      "description": "Пользователь трижды ввёл код из старого сообщения",
+      "channel": "telegram",
+      "metadata": {
+        "error_code": "AUTH_CODE_EXPIRED",
+        "attempts": 3
+      }
+    }
+  ]
+}

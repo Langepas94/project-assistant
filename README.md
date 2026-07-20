@@ -1,8 +1,15 @@
-# Developer and Support Assistant
+# Developer Assistant
 
 Standalone AI assistant that understands an existing product repository and
-supports both engineers and product users. It does not run inside the target
-application and does not change its runtime behavior.
+supports engineers. It does not run inside the target application and does not
+change its runtime behavior.
+
+The end-user support backend is an independent Cargo project under
+`support-assistant/`. It has its own protected API, JSON CRM MCP, RAG knowledge
+base, runtime configuration and Docker deployment. The Telegram bot sends the
+authenticated Telegram user ID with `/support`; MCP resolves that user's active
+ticket before the answer is generated. The backend does not require or launch
+the developer assistant.
 
 The assistant retrieves context from the target project's `README` and `docs/`,
 connects to a project MCP over stdio, answers `/help` questions about

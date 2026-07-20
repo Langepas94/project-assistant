@@ -1,5 +1,15 @@
 # VPS Deployment
 
+This document covers the developer assistant only. The independent end-user
+support service is built and deployed from `support-assistant/compose.yaml` on
+its own port or domain. Its deployment contract is documented in
+`support-assistant/README.md`; it does not share a process, binary or public
+endpoint with the developer assistant.
+
+The production support service is available at
+`https://support.5-129-234-9.sslip.io`. Nginx terminates TLS and proxies only to
+the standalone container on `127.0.0.1:8084`.
+
 The developer assistant runs as a separate service and reverse-proxy target.
 It is not part of the Telegram bot process.
 

@@ -1,0 +1,24 @@
+services:
+  support-assistant:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - /opt/tg-agent/.env
+      - /etc/project-assistant-runtime.env
+      - /opt/project-assistant/.env
+    environment:
+      SUPPORT_BIND: 0.0.0.0:8080
+      SUPPORT_DATA_PATH: /app/data/support.json
+      SUPPORT_KNOWLEDGE_DIR: /app/knowledge
+    ports:
+      - "127.0.0.1:8084:8080"
+    volumes:
+      - ./knowledge:/app/knowledge:ro
+      - ./data:/app/data:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
