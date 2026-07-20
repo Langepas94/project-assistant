@@ -1,7 +1,13 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
+
+#[cfg(target_os = "macos")]
+use anyhow::Context;
+#[cfg(target_os = "macos")]
 use std::{path::PathBuf, process::Stdio, time::Duration};
+#[cfg(target_os = "macos")]
 use tokio::{net::TcpListener, process::Command, time::timeout};
 
+#[cfg(target_os = "macos")]
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub async fn run() -> Result<()> {
